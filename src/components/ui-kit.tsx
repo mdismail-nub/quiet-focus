@@ -32,15 +32,15 @@ export function LogoMark({
         cy="12"
         r="10"
         fill="none"
-        stroke={contrastOverBg ? "rgba(255,255,255,0.45)" : "var(--color-muted-foreground)"}
-        strokeOpacity={contrastOverBg ? 1 : 0.3}
-        strokeWidth="2.5"
+        stroke={contrastOverBg ? "rgba(255,255,255,0.45)" : "#CFCFCF"}
+        strokeOpacity={contrastOverBg ? 1 : 0.85}
+        strokeWidth="2.8"
       />
       <path
         d="M12 2a10 10 0 0 1 10 10"
         fill="none"
         stroke="var(--color-primary)"
-        strokeWidth="2.5"
+        strokeWidth="2.8"
         strokeLinecap="round"
       />
     </svg>

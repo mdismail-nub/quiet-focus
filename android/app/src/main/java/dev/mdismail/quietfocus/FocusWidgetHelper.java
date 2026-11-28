@@ -50,27 +50,32 @@ public final class FocusWidgetHelper {
 
         String style = FocusNativeState.getWidgetStyle(context);
         boolean isMidnight = "midnight".equals(style);
+        boolean isMinty = "minty".equals(style);
 
         int bgRes = R.drawable.widget_bg_cotton_candy;
         int fgColor = Color.parseColor("#18181B");
         int mutedColor = Color.parseColor("#64748B");
-        int accentColor = Color.parseColor("#FF8A3D");
+        int accentColor = Color.parseColor("#FF7E1D");
         int chipBgRes = R.drawable.widget_chip_light;
+        int cardBgRes = R.drawable.widget_card_light;
+        int btnBgRes = R.drawable.widget_btn_primary;
 
         if ("peachy".equals(style)) {
             bgRes = R.drawable.widget_bg_peachy;
             fgColor = Color.parseColor("#231915");
             mutedColor = Color.parseColor("#7C5E52");
-        } else if ("minty".equals(style)) {
+        } else if (isMinty) {
             bgRes = R.drawable.widget_bg_minty;
             fgColor = Color.parseColor("#14261F");
             mutedColor = Color.parseColor("#4E7062");
             accentColor = Color.parseColor("#1F9D76");
+            btnBgRes = R.drawable.widget_btn_minty;
         } else if (isMidnight) {
             bgRes = R.drawable.widget_bg_midnight;
             fgColor = Color.parseColor("#F8FAFC");
             mutedColor = Color.parseColor("#94A3B8");
             chipBgRes = R.drawable.widget_chip_dark;
+            cardBgRes = R.drawable.widget_card_dark;
         }
 
         views.setInt(R.id.widget_root, "setBackgroundResource", bgRes);
@@ -120,7 +125,7 @@ public final class FocusWidgetHelper {
             views.setChronometer(R.id.widget_chronometer, SystemClock.elapsedRealtime(), null, false);
             views.setTextViewText(R.id.widget_time_text, formatMs(minutes * 60000L));
         } else {
-            views.setTextViewText(R.id.widget_status_label, "QUIET FOCUS");
+            views.setTextViewText(R.id.widget_status_label, "FOCUS");
             views.setTextViewText(R.id.widget_subtitle, "Ready to focus");
             views.setViewVisibility(R.id.widget_chronometer, View.GONE);
             views.setViewVisibility(R.id.widget_time_text, View.VISIBLE);
@@ -152,6 +157,7 @@ public final class FocusWidgetHelper {
             views.setTextViewText(R.id.widget_streak_badge, streak + "d streak");
             views.setInt(R.id.widget_streak_badge, "setBackgroundResource", chipBgRes);
             views.setTextColor(R.id.widget_streak_badge, fgColor);
+            views.setInt(R.id.widget_primary_action, "setBackgroundResource", btnBgRes);
 
             if (isRunning) {
                 views.setTextViewText(R.id.widget_primary_action, "Pause");
@@ -173,20 +179,30 @@ public final class FocusWidgetHelper {
                 );
             }
         } else if ("large".equals(sizeKey)) {
+            views.setInt(R.id.widget_goal_card, "setBackgroundResource", cardBgRes);
             views.setTextViewText(
                 R.id.widget_today_pill,
                 dailyGoal > 0
                     ? "Today: " + todayMinutes + "m / " + dailyGoal + "m goal"
                     : "Today: " + todayMinutes + "m focused"
             );
-            views.setTextColor(R.id.widget_today_pill, mutedColor);
+            views.setTextColor(R.id.widget_today_pill, fgColor);
             views.setTextViewText(R.id.widget_streak_badge, streak + "d streak");
             views.setInt(R.id.widget_streak_badge, "setBackgroundResource", chipBgRes);
             views.setTextColor(R.id.widget_streak_badge, fgColor);
 
             int progressPct = dailyGoal > 0 ? Math.min(100, Math.round((todayMinutes * 100f) / dailyGoal)) : 0;
-            views.setProgressBar(R.id.widget_goal_progress, 100, progressPct, false);
+            if (isMinty) {
+                views.setViewVisibility(R.id.widget_goal_progress, View.GONE);
+                views.setViewVisibility(R.id.widget_goal_progress_minty, View.VISIBLE);
+                views.setProgressBar(R.id.widget_goal_progress_minty, 100, progressPct, false);
+            } else {
+                views.setViewVisibility(R.id.widget_goal_progress, View.VISIBLE);
+                views.setViewVisibility(R.id.widget_goal_progress_minty, View.GONE);
+                views.setProgressBar(R.id.widget_goal_progress, 100, progressPct, false);
+            }
 
+            views.setInt(R.id.widget_preset_25, "setBackgroundResource", btnBgRes);
             views.setInt(R.id.widget_preset_50, "setBackgroundResource", chipBgRes);
             views.setTextColor(R.id.widget_preset_50, fgColor);
             views.setInt(R.id.widget_preset_90, "setBackgroundResource", chipBgRes);

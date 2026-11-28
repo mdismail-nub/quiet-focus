@@ -4,6 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_cotton_candy"
+    android:clipToOutline="true"
     android:orientation="vertical"
     android:padding="16dp">
 
@@ -15,15 +16,15 @@
 
         <ImageView
             android:id="@+id/widget_mascot"
-            android:layout_width="32dp"
-            android:layout_height="28dp"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
             android:contentDescription="@string/app_name"
-            android:src="@drawable/ic_mascot_cloud" />
+            android:src="@drawable/ic_focus_ring_logo" />
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="9dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -31,8 +32,8 @@
                 android:id="@+id/widget_status_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="QUIET FOCUS"
-                android:textColor="#FF8A3D"
+                android:text="FOCUS"
+                android:textColor="#FF7E1D"
                 android:textSize="10sp"
                 android:textStyle="bold" />
 
@@ -52,10 +53,10 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/widget_chip_light"
-            android:paddingLeft="10dp"
-            android:paddingTop="4dp"
-            android:paddingRight="10dp"
-            android:paddingBottom="4dp"
+            android:paddingLeft="11dp"
+            android:paddingTop="5dp"
+            android:paddingRight="11dp"
+            android:paddingBottom="5dp"
             android:text="0d streak"
             android:textColor="#18181B"
             android:textSize="11sp"
@@ -65,7 +66,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="10dp"
         android:layout_weight="1"
         android:gravity="center_vertical"
         android:orientation="horizontal">
@@ -80,8 +81,9 @@
                 android:id="@+id/widget_chronometer"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:letterSpacing="-0.03"
                 android:textColor="#18181B"
-                android:textSize="32sp"
+                android:textSize="34sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
 
@@ -89,9 +91,10 @@
                 android:id="@+id/widget_time_text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:letterSpacing="-0.03"
                 android:text="25:00"
                 android:textColor="#18181B"
-                android:textSize="32sp"
+                android:textSize="34sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -109,9 +112,9 @@
             android:layout_width="wrap_content"
             android:layout_height="40dp"
             android:background="@drawable/widget_btn_primary"
-            android:minWidth="92dp"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp"
+            android:minWidth="98dp"
+            android:paddingLeft="18dp"
+            android:paddingRight="18dp"
             android:text="Start 25m"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"

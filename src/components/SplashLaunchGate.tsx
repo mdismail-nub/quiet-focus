@@ -40,8 +40,8 @@ export function SplashLaunchGate({ children }: { children: ReactNode }) {
           )}
         >
           <div className="flex flex-col items-center">
-            <div className="flex size-24 items-center justify-center rounded-[28px] border border-border bg-card shadow-sm">
-              <LogoMark className="size-12" />
+            <div className="flex size-24 items-center justify-center rounded-[30px] border border-black/5 bg-[#F2F2F2] shadow-sm dark:border-white/10 dark:bg-card">
+              <LogoMark className="size-13" />
             </div>
             <span className="mt-5 text-xl font-bold tracking-tight text-foreground">Focus</span>
             <p className="mt-1.5 text-sm text-muted-foreground">Make time for what matters.</p>

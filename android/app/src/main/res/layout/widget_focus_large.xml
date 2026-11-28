@@ -4,6 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_cotton_candy"
+    android:clipToOutline="true"
     android:orientation="vertical"
     android:padding="16dp">
 
@@ -15,10 +16,10 @@
 
         <ImageView
             android:id="@+id/widget_mascot"
-            android:layout_width="36dp"
-            android:layout_height="30dp"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
             android:contentDescription="@string/app_name"
-            android:src="@drawable/ic_mascot_cloud" />
+            android:src="@drawable/ic_focus_ring_logo" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -31,8 +32,8 @@
                 android:id="@+id/widget_status_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="QUIET FOCUS"
-                android:textColor="#FF8A3D"
+                android:text="FOCUS"
+                android:textColor="#FF7E1D"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
@@ -52,9 +53,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/widget_chip_light"
-            android:paddingLeft="10dp"
+            android:paddingLeft="11dp"
             android:paddingTop="5dp"
-            android:paddingRight="10dp"
+            android:paddingRight="11dp"
             android:paddingBottom="5dp"
             android:text="0d streak"
             android:textColor="#18181B"
@@ -73,6 +74,7 @@
             android:id="@+id/widget_chronometer"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:letterSpacing="-0.03"
             android:textColor="#18181B"
             android:textSize="38sp"
             android:textStyle="bold"
@@ -82,36 +84,61 @@
             android:id="@+id/widget_time_text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:letterSpacing="-0.03"
             android:text="25:00"
             android:textColor="#18181B"
             android:textSize="38sp"
             android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/widget_today_pill"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Today: 0m / 60m goal"
-            android:textColor="#64748B"
-            android:textSize="12sp" />
-
-        <ProgressBar
-            android:id="@+id/widget_goal_progress"
-            style="?android:attr/progressBarStyleHorizontal"
+        <LinearLayout
+            android:id="@+id/widget_goal_card"
             android:layout_width="match_parent"
-            android:layout_height="6dp"
-            android:layout_marginTop="8dp"
-            android:max="100"
-            android:progress="0"
-            android:progressDrawable="@drawable/widget_progress_drawable" />
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/widget_card_light"
+            android:orientation="vertical"
+            android:paddingLeft="12dp"
+            android:paddingTop="10dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="10dp">
+
+            <TextView
+                android:id="@+id/widget_today_pill"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Today: 0m / 60m goal"
+                android:textColor="#64748B"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <ProgressBar
+                android:id="@+id/widget_goal_progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="7dp"
+                android:layout_marginTop="7dp"
+                android:max="100"
+                android:progress="0"
+                android:progressDrawable="@drawable/widget_progress_drawable" />
+
+            <ProgressBar
+                android:id="@+id/widget_goal_progress_minty"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="7dp"
+                android:layout_marginTop="7dp"
+                android:max="100"
+                android:progress="0"
+                android:progressDrawable="@drawable/widget_progress_minty"
+                android:visibility="gone" />
+        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout
         android:id="@+id/widget_presets_row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="10dp"
         android:orientation="horizontal">
 
         <Button

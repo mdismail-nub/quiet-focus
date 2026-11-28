@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { Flame, Pause, Pin, Play, Smartphone, Square, Target } from "lucide-react";
+import { Check, Flame, Pause, Pin, Play, Smartphone, Square, Target } from "lucide-react";
 import { useFocus } from "@/lib/focus-store";
 import { formatClock } from "@/lib/stats";
 import { getWidgetStyleSpec, WIDGET_STYLES } from "@/lib/widgets";
 import { isCapacitorAndroid, requestPinNativeWidget } from "@/lib/capacitor-native";
 import { CloudMascot } from "@/components/CloudMascot";
-import { Card, Header, PillButton } from "@/components/ui-kit";
+import { Card, Header, LogoMark, PillButton } from "@/components/ui-kit";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/widgets")({
@@ -94,9 +94,11 @@ export function WidgetsScreen() {
     <div className="screen-in min-h-dvh pb-14">
       <Header back />
       <div className="mt-2">
-        <h1 className="text-[26px] font-semibold tracking-tight">Home Screen Widgets</h1>
+        <h1 className="text-[26px] font-semibold tracking-tight text-balance">
+          Home Screen Widgets
+        </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Preview sizes, pick a cloud palette, and sync your live focus progress to Android.
+          Preview sizes, pick a palette, and sync your live focus progress to Android.
         </p>
       </div>
 
@@ -116,7 +118,7 @@ export function WidgetsScreen() {
               aria-selected={selected}
               onClick={() => setSize(tab.id)}
               className={cn(
-                "press min-h-10 rounded-full px-3 text-xs font-semibold transition-colors",
+                "press min-h-11 rounded-full px-3 text-xs font-semibold whitespace-nowrap transition-colors",
                 selected ? "bg-card text-foreground shadow-xs" : "text-muted-foreground",
               )}
             >
@@ -127,12 +129,15 @@ export function WidgetsScreen() {
       </div>
 
       {/* Interactive Live Preview Stage */}
-      <div className="mt-5 flex flex-col items-center rounded-[28px] border border-border bg-secondary/45 p-5">
+      <div className="mt-5 flex flex-col items-center rounded-[36px] border border-border bg-secondary/45 p-5 sm:p-6">
         <div
           data-testid={`widget-preview-${size}`}
           className={cn(
-            "w-full rounded-[26px] p-4 shadow-md transition-all",
-            size === "small" ? "max-w-[200px]" : "max-w-full",
+            "w-full transition-all duration-200",
+            size === "small" ? "max-w-[216px] rounded-[30px] p-4" : "max-w-full rounded-[32px] p-5",
+            style.isDark
+              ? "ring-1 ring-white/15 ring-inset shadow-[0_20px_44px_-16px_rgba(0,0,0,0.55)]"
+              : "ring-1 ring-black/6 ring-inset shadow-[0_18px_40px_-16px_rgba(24,24,27,0.18)]",
           )}
           style={{
             background: style.gradientCss,
@@ -140,26 +145,36 @@ export function WidgetsScreen() {
           }}
         >
           {size === "small" && (
-            <div className="flex flex-col justify-between gap-3">
-              <div className="flex items-center justify-between">
+            <div className="flex flex-col justify-between gap-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <LogoMark className="size-4.5" contrastOverBg={style.isDark} />
+                  <span
+                    className="text-[11px] font-bold tracking-wide uppercase"
+                    style={{ color: style.accentColor }}
+                  >
+                    {timer.status === "running"
+                      ? "Focus"
+                      : timer.status === "paused"
+                        ? "Paused"
+                        : "Ready"}
+                  </span>
+                </div>
                 <CloudMascot expression={mascotExpr} size="xs" animated={false} />
-                <span
-                  className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                  style={{ backgroundColor: style.chipBg, color: style.chipText }}
-                >
-                  {timer.status === "running"
-                    ? "Focusing"
-                    : timer.status === "paused"
-                      ? "Paused"
-                      : `${currentStreak}d streak`}
-                </span>
               </div>
+
               <div>
-                <p className="text-3xl font-bold tracking-tight tabular-nums">{timeText}</p>
-                <p className="mt-0.5 text-[11px]" style={{ color: style.mutedColor }}>
-                  {todayMinutes}m today
+                <p className="text-[32px] leading-none font-bold tracking-tight tabular-nums">
+                  {timeText}
+                </p>
+                <p
+                  className="mt-1.5 text-xs font-medium tabular-nums"
+                  style={{ color: style.mutedColor }}
+                >
+                  {todayMinutes}m today · {currentStreak}d streak
                 </p>
               </div>
+
               <button
                 type="button"
                 onClick={() => {
@@ -167,7 +182,7 @@ export function WidgetsScreen() {
                   else if (timer.status === "paused") f.resume();
                   else f.start();
                 }}
-                className="press flex min-h-9 w-full items-center justify-center gap-1.5 rounded-full text-xs font-semibold text-white"
+                className="press flex min-h-10 w-full items-center justify-center gap-1.5 rounded-full text-xs font-semibold whitespace-nowrap text-white shadow-xs"
                 style={{ backgroundColor: style.accentColor }}
               >
                 {timer.status === "running" ? (
@@ -191,28 +206,41 @@ export function WidgetsScreen() {
           )}
 
           {size === "medium" && (
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-3.5">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <CloudMascot expression={mascotExpr} size="sm" animated={false} />
                   <div>
-                    <p className="text-[11px] font-semibold" style={{ color: style.mutedColor }}>
-                      Focus
-                    </p>
-                    <p className="text-2xl leading-tight font-bold tracking-tight tabular-nums">
+                    <div className="flex items-center gap-1.5">
+                      <LogoMark className="size-3.5" contrastOverBg={style.isDark} />
+                      <p
+                        className="text-[11px] font-bold tracking-wide uppercase"
+                        style={{ color: style.accentColor }}
+                      >
+                        {timer.status === "running"
+                          ? "Focusing"
+                          : timer.status === "paused"
+                            ? "Paused"
+                            : "Focus"}
+                      </p>
+                    </div>
+                    <p className="mt-0.5 text-[28px] leading-none font-bold tracking-tight tabular-nums">
                       {timeText}
                     </p>
                   </div>
                 </div>
                 <div className="text-right">
                   <span
-                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums"
                     style={{ backgroundColor: style.chipBg, color: style.chipText }}
                   >
                     <Flame className="size-3" style={{ color: style.accentColor }} />
                     {currentStreak}d streak
                   </span>
-                  <p className="mt-1 text-[11px]" style={{ color: style.mutedColor }}>
+                  <p
+                    className="mt-1.5 text-[11px] font-medium tabular-nums"
+                    style={{ color: style.mutedColor }}
+                  >
                     {todayMinutes}m {goalMinutes > 0 ? `/ ${goalMinutes}m goal` : "focused"}
                   </p>
                 </div>
@@ -223,7 +251,7 @@ export function WidgetsScreen() {
                   <button
                     type="button"
                     onClick={() => (timer.status === "running" ? f.pause() : f.resume())}
-                    className="press flex min-h-9 items-center justify-center gap-1.5 rounded-full text-xs font-semibold text-white"
+                    className="press flex min-h-10 items-center justify-center gap-1.5 rounded-full text-xs font-semibold whitespace-nowrap text-white shadow-xs"
                     style={{ backgroundColor: style.accentColor }}
                   >
                     {timer.status === "running" ? (
@@ -241,7 +269,7 @@ export function WidgetsScreen() {
                   <button
                     type="button"
                     onClick={f.end}
-                    className="press flex min-h-9 items-center justify-center gap-1.5 rounded-full text-xs font-semibold"
+                    className="press flex min-h-10 items-center justify-center gap-1.5 rounded-full text-xs font-semibold whitespace-nowrap"
                     style={{ backgroundColor: style.chipBg, color: style.chipText }}
                   >
                     <Square className="size-3" />
@@ -255,8 +283,11 @@ export function WidgetsScreen() {
                       key={m}
                       type="button"
                       onClick={() => handleQuickStart(m)}
-                      className="press min-h-9 rounded-full text-xs font-semibold"
-                      style={{ backgroundColor: style.chipBg, color: style.chipText }}
+                      className="press min-h-10 rounded-full text-xs font-semibold whitespace-nowrap"
+                      style={{
+                        backgroundColor: m === 25 ? style.accentColor : style.chipBg,
+                        color: m === 25 ? "#FFFFFF" : style.chipText,
+                      }}
                     >
                       {m} min
                     </button>
@@ -272,14 +303,19 @@ export function WidgetsScreen() {
                 <div className="flex items-center gap-3">
                   <CloudMascot expression={mascotExpr} size="md" animated={false} />
                   <div>
-                    <p className="text-xs font-semibold" style={{ color: style.mutedColor }}>
-                      {timer.label.trim() || "Ready for deep work"}
+                    <div className="flex items-center gap-1.5">
+                      <LogoMark className="size-3.5" contrastOverBg={style.isDark} />
+                      <p className="text-xs font-semibold" style={{ color: style.mutedColor }}>
+                        {timer.label.trim() || "Ready for deep work"}
+                      </p>
+                    </div>
+                    <p className="mt-0.5 text-[34px] leading-none font-bold tracking-tight tabular-nums">
+                      {timeText}
                     </p>
-                    <p className="text-3xl font-bold tracking-tight tabular-nums">{timeText}</p>
                   </div>
                 </div>
                 <span
-                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap tabular-nums"
                   style={{ backgroundColor: style.chipBg, color: style.chipText }}
                 >
                   <Flame className="size-3.5" style={{ color: style.accentColor }} />
@@ -288,7 +324,7 @@ export function WidgetsScreen() {
               </div>
 
               <div
-                className="rounded-2xl p-3"
+                className="rounded-[20px] p-3.5"
                 style={{ backgroundColor: style.chipBg, color: style.chipText }}
               >
                 <div className="flex items-center justify-between text-xs font-medium">
@@ -300,9 +336,14 @@ export function WidgetsScreen() {
                     {todayMinutes}m {goalMinutes > 0 ? `/ ${goalMinutes}m` : ""}
                   </span>
                 </div>
-                <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-black/10">
+                <div
+                  className={cn(
+                    "mt-2.5 h-2 w-full overflow-hidden rounded-full",
+                    style.isDark ? "bg-white/15" : "bg-black/10",
+                  )}
+                >
                   <div
-                    className="h-full rounded-full transition-all"
+                    className="h-full rounded-full transition-all duration-300"
                     style={{
                       width: `${goalPct}%`,
                       backgroundColor: style.accentColor,
@@ -316,7 +357,7 @@ export function WidgetsScreen() {
                   <button
                     type="button"
                     onClick={() => (timer.status === "running" ? f.pause() : f.resume())}
-                    className="press flex min-h-10 items-center justify-center gap-1.5 rounded-full text-xs font-semibold text-white"
+                    className="press flex min-h-11 items-center justify-center gap-1.5 rounded-full text-xs font-semibold whitespace-nowrap text-white shadow-xs"
                     style={{ backgroundColor: style.accentColor }}
                   >
                     {timer.status === "running" ? (
@@ -334,7 +375,7 @@ export function WidgetsScreen() {
                   <button
                     type="button"
                     onClick={f.end}
-                    className="press flex min-h-10 items-center justify-center gap-1.5 rounded-full text-xs font-semibold"
+                    className="press flex min-h-11 items-center justify-center gap-1.5 rounded-full text-xs font-semibold whitespace-nowrap"
                     style={{ backgroundColor: style.chipBg, color: style.chipText }}
                   >
                     <Square className="size-3" />
@@ -348,7 +389,7 @@ export function WidgetsScreen() {
                       key={m}
                       type="button"
                       onClick={() => handleQuickStart(m)}
-                      className="press min-h-10 rounded-full text-xs font-semibold"
+                      className="press min-h-11 rounded-full text-xs font-semibold whitespace-nowrap"
                       style={{
                         backgroundColor: m === 25 ? style.accentColor : style.chipBg,
                         color: m === 25 ? "#FFFFFF" : style.chipText,
@@ -362,7 +403,7 @@ export function WidgetsScreen() {
             </div>
           )}
         </div>
-        <p className="mt-3 text-[11px] text-muted-foreground">
+        <p className="mt-3.5 text-[11px] text-muted-foreground">
           Tap quick presets or controls inside the preview to test live timer sync.
         </p>
       </div>
@@ -380,7 +421,7 @@ export function WidgetsScreen() {
               aria-checked={selected}
               onClick={() => f.setSettings({ widgetStyle: opt.id })}
               className={cn(
-                "press flex items-center gap-3 rounded-[20px] border p-3.5 text-left transition-colors",
+                "press relative flex items-center gap-3 rounded-[22px] border p-3.5 text-left transition-colors",
                 selected
                   ? "border-primary bg-primary-soft"
                   : "border-border bg-card hover:bg-secondary/60",
@@ -388,10 +429,15 @@ export function WidgetsScreen() {
             >
               <span
                 aria-hidden="true"
-                className="size-9 shrink-0 rounded-2xl border border-black/10 shadow-xs"
+                className="relative flex size-10 shrink-0 items-center justify-center rounded-[14px] border border-black/10 shadow-xs"
                 style={{ background: opt.gradientCss }}
-              />
-              <span className="min-w-0">
+              >
+                <span
+                  className="size-3 rounded-full"
+                  style={{ backgroundColor: opt.accentColor }}
+                />
+              </span>
+              <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold text-foreground">
                   {opt.name}
                 </span>
@@ -399,6 +445,7 @@ export function WidgetsScreen() {
                   {opt.description}
                 </span>
               </span>
+              {selected && <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />}
             </button>
           );
         })}
