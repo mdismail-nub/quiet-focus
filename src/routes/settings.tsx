@@ -1,10 +1,29 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
-import { Bell, ChevronRight, Volume2, X } from "lucide-react";
+import {
+  BatteryCharging,
+  Bell,
+  ChevronRight,
+  Download,
+  LayoutGrid,
+  Pause,
+  Play,
+  RotateCcw,
+  ShieldCheck,
+  Volume2,
+  X,
+} from "lucide-react";
 import { useFocus, type Theme } from "@/lib/focus-store";
-import type { Ambient } from "@/lib/ambient";
+import { AMBIENT_OPTIONS, clampAmbientVolume } from "@/lib/ambient-controls";
 import { CHIME_TONES, clampChimeVolume } from "@/lib/sound-notifications";
 import { LANDSCAPE_THEMES } from "@/lib/landscape-themes";
+import { getWidgetStyleSpec } from "@/lib/widgets";
+import {
+  getNativeBatteryOptimizationStatus,
+  isCapacitorAndroid,
+  isCapacitorNative,
+  openNativeBatteryOptimizationSettings,
+} from "@/lib/capacitor-native";
 import { Card, Header, PillButton, Sheet, SyncStatusChip } from "@/components/ui-kit";
 import { PWAInstallSettingsControl } from "@/components/PWAControls";
 import { NotificationOnboarding } from "@/components/NotificationOnboarding";
@@ -17,12 +36,12 @@ export const Route = createFileRoute("/settings")({
       { title: "Settings — Focus" },
       {
         name: "description",
-        content: "Adjust durations, landscape themes, ambient sounds and goals.",
+        content: "Adjust durations, widgets, ambient sounds, haptics, and goals.",
       },
       { property: "og:title", content: "Settings — Focus" },
       {
         property: "og:description",
-        content: "Adjust durations, landscape themes, ambient sounds and goals.",
+        content: "Adjust durations, widgets, ambient sounds, haptics, and goals.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -30,14 +49,6 @@ export const Route = createFileRoute("/settings")({
   }),
   component: SettingsScreen,
 });
-
-const AMBIENT_OPTIONS: { id: Ambient; label: string }[] = [
-  { id: "off", label: "Off" },
-  { id: "rain", label: "Rain" },
-  { id: "ocean", label: "Ocean" },
-  { id: "fire", label: "Fireplace" },
-  { id: "white", label: "White noise" },
-];
 
 function Row({
   label,
@@ -123,38 +134,74 @@ function Segment<T extends string | number>({
 
 function SettingsScreen() {
   const f = useFocus();
+  const navigate = useNavigate();
   const s = f.settings;
   const [customOpen, setCustomOpen] = useState(false);
   const [ambientOpen, setAmbientOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [custom, setCustom] = useState(s.customMinutes);
   const [customDraft, setCustomDraft] = useState(String(s.customMinutes));
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [wakeLockSupported, setWakeLockSupported] = useState(true);
+  const [batteryOk, setBatteryOk] = useState(true);
+
+  const isNative = f.ready && isCapacitorNative();
+  const isAndroid = f.ready && isCapacitorAndroid();
 
   useEffect(() => {
-    setWakeLockSupported(typeof navigator !== "undefined" && "wakeLock" in navigator);
+    setWakeLockSupported(
+      isCapacitorNative() || (typeof navigator !== "undefined" && "wakeLock" in navigator),
+    );
   }, []);
+
+  useEffect(() => {
+    if (!isAndroid) return;
+    void getNativeBatteryOptimizationStatus().then(setBatteryOk);
+  }, [isAndroid]);
 
   const setDefault = (m: number) => {
     f.setSettings({ defaultMinutes: m });
     if (f.timer.status === "idle") f.selectMinutes(m);
   };
 
+  const ambientLabel = AMBIENT_OPTIONS.find((a) => a.id === s.ambient)?.label ?? "Off";
+  const ambientVol = clampAmbientVolume(s.ambientVolume);
+  const widgetSpec = getWidgetStyleSpec(s.widgetStyle);
+
   const np = f.notificationPrefs;
   const notificationStatusText =
     f.notificationPermission === "unsupported"
       ? "Unsupported on this browser"
       : f.notificationPermission === "denied"
-        ? "Blocked in browser settings"
+        ? isAndroid
+          ? "Blocked in Android Settings"
+          : "Blocked in browser settings"
         : np.enabled && f.notificationPermission === "granted"
           ? `Enabled · ${np.dailyMotivation ? `${np.dailyCount} daily` : "Sessions only"}`
           : "Not requested · Set up";
 
-  const ambientLabel = AMBIENT_OPTIONS.find((a) => a.id === s.ambient)?.label ?? "Off";
+  const handleExportJson = () => {
+    try {
+      const json = f.exportDataJson();
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `focus-export-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setExportNotice("Exported local sessions and settings as JSON.");
+    } catch {
+      setExportNotice("Could not export JSON in this environment.");
+    }
+  };
 
   return (
-    <div className="screen-in min-h-dvh pb-10">
+    <div className="screen-in min-h-dvh pb-14">
       <Header back />
       <h1 className="mt-2 text-[26px] font-semibold tracking-tight">Settings</h1>
 
@@ -260,9 +307,12 @@ function SettingsScreen() {
         <CustomBackgroundControls />
       </Card>
 
-      <p className="mt-6 mb-2 px-1 text-xs font-medium text-muted-foreground">Sound & focus</p>
+      <p className="mt-6 mb-2 px-1 text-xs font-medium text-muted-foreground">Sound &amp; focus</p>
       <Card className="py-1">
-        <Row label="Ambient sound">
+        <Row
+          label="Ambient sound"
+          hint={s.ambient === "off" ? undefined : `${Math.round(ambientVol * 100)}% volume`}
+        >
           <button
             type="button"
             className="press flex min-h-11 items-center gap-1 text-muted-foreground"
@@ -359,6 +409,13 @@ function SettingsScreen() {
             </div>
           </div>
         )}
+        <Row label="Haptic feedback" hint="Subtle vibration when starting, pausing, or finishing">
+          <Toggle
+            label="Haptic feedback"
+            on={s.haptics}
+            onChange={(v) => f.setSettings({ haptics: v })}
+          />
+        </Row>
         <Row label="Focus Companion alerts" hint={notificationStatusText}>
           <div className="flex items-center gap-1">
             {!np.enabled && f.notificationPermission === "default" && (
@@ -397,7 +454,9 @@ function SettingsScreen() {
         </Row>
       </Card>
 
-      <p className="mt-6 mb-2 px-1 text-xs font-medium text-muted-foreground">Goals & appearance</p>
+      <p className="mt-6 mb-2 px-1 text-xs font-medium text-muted-foreground">
+        Goals, theme &amp; widgets
+      </p>
       <Card className="py-1">
         <Row label="Daily focus goal">
           <Segment
@@ -421,6 +480,16 @@ function SettingsScreen() {
               { v: "system", l: "Auto" },
             ]}
           />
+        </Row>
+        <Row label="Home Screen Widgets" hint={`Style: ${widgetSpec.name}`}>
+          <Link
+            to="/widgets"
+            className="press flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <LayoutGrid className="size-4 text-primary" />
+            Customize
+            <ChevronRight className="size-4" />
+          </Link>
         </Row>
       </Card>
 
@@ -447,12 +516,76 @@ function SettingsScreen() {
         </Row>
       </Card>
 
-      <p className="mt-6 mb-2 px-1 text-xs font-medium text-muted-foreground">App & offline</p>
+      <p className="mt-6 mb-2 px-1 text-xs font-medium text-muted-foreground">
+        App, data &amp; privacy
+      </p>
       <Card className="py-1">
-        <Row label="Install app" hint="Available offline with local session storage">
-          <PWAInstallSettingsControl />
+        {!isNative && (
+          <Row label="Install app" hint="Available offline with local session storage">
+            <PWAInstallSettingsControl />
+          </Row>
+        )}
+        {isAndroid && (
+          <Row
+            label="Background timer reliability"
+            hint={
+              batteryOk
+                ? "Unrestricted battery access active"
+                : "Battery optimization may delay background alerts"
+            }
+          >
+            <button
+              type="button"
+              onClick={() => void openNativeBatteryOptimizationSettings()}
+              className="press flex min-h-11 items-center gap-1.5 text-xs font-semibold text-primary"
+            >
+              <BatteryCharging className="size-4" />
+              {batteryOk ? "Configured" : "Optimize"}
+            </button>
+          </Row>
+        )}
+        <Row label="Welcome guide" hint="Replay the 4-step introduction and goal setup">
+          <button
+            type="button"
+            onClick={() => {
+              f.replayOnboarding();
+              void navigate({ to: "/" });
+            }}
+            className="press flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <RotateCcw className="size-3.5" />
+            Replay
+          </button>
+        </Row>
+        <Row label="Export focus data" hint="Download sessions, achievements, and settings as JSON">
+          <button
+            type="button"
+            onClick={handleExportJson}
+            className="press flex min-h-11 items-center gap-1.5 text-sm font-medium text-primary"
+          >
+            <Download className="size-4" />
+            Export
+          </button>
+        </Row>
+        <Row label="Privacy policy" hint="Local-first storage · zero third-party ad tracking">
+          <button
+            type="button"
+            onClick={() => setPrivacyOpen(true)}
+            className="press flex min-h-11 items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ShieldCheck className="size-4 text-primary" />
+            Read
+            <ChevronRight className="size-4" />
+          </button>
+        </Row>
+        <Row label="App version" hint="Focus for Web & Android">
+          <span className="text-sm font-semibold tabular-nums text-muted-foreground">v1.0.0</span>
         </Row>
       </Card>
+
+      {exportNotice && (
+        <p className="mt-3 px-1 text-center text-xs text-muted-foreground">{exportNotice}</p>
+      )}
 
       <button
         type="button"
@@ -543,8 +676,7 @@ function SettingsScreen() {
                 key={opt.id}
                 type="button"
                 onClick={() => {
-                  f.setSettings({ ambient: opt.id });
-                  setAmbientOpen(false);
+                  f.setSettings({ ambient: opt.id, ambientPaused: false });
                 }}
                 className={cn(
                   "press min-h-12 rounded-2xl border px-4 text-left text-sm font-medium transition-colors",
@@ -558,12 +690,93 @@ function SettingsScreen() {
             );
           })}
         </div>
+
+        {s.ambient !== "off" && (
+          <div className="mt-5 space-y-4 rounded-2xl border border-border bg-secondary/40 p-4">
+            <div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-muted-foreground">Sound volume</span>
+                <span className="font-semibold tabular-nums">{Math.round(ambientVol * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                aria-label="Ambient sound volume"
+                min={0.05}
+                max={1}
+                step={0.05}
+                value={ambientVol}
+                onChange={(e) =>
+                  f.setSettings({ ambientVolume: clampAmbientVolume(Number(e.target.value)) })
+                }
+                className="mt-2 h-2 w-full cursor-pointer accent-primary"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => f.setSettings({ ambientPaused: !s.ambientPaused })}
+              className="press flex min-h-10 w-full items-center justify-center gap-2 rounded-full border border-border bg-card text-xs font-semibold text-foreground"
+            >
+              {s.ambientPaused ? (
+                <>
+                  <Play className="size-3.5 fill-current text-primary" />
+                  Resume soundscape
+                </>
+              ) : (
+                <>
+                  <Pause className="size-3.5 text-primary" />
+                  Pause soundscape
+                </>
+              )}
+            </button>
+          </div>
+        )}
+
+        <div className="mt-5">
+          <PillButton variant="outline" onClick={() => setAmbientOpen(false)}>
+            Done
+          </PillButton>
+        </div>
+      </Sheet>
+
+      <Sheet open={privacyOpen} onClose={() => setPrivacyOpen(false)} ariaLabel="Privacy Policy">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xl font-semibold">Privacy Policy</h2>
+          <button
+            type="button"
+            onClick={() => setPrivacyOpen(false)}
+            aria-label="Close privacy policy"
+            className="press flex min-h-10 min-w-10 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+        <div className="mt-4 space-y-3 text-sm leading-relaxed text-muted-foreground">
+          <p>
+            <strong className="text-foreground">Local-first by default:</strong> Your focus
+            sessions, daily goals, streaks, and custom backgrounds stay stored directly on your
+            device and work completely offline.
+          </p>
+          <p>
+            <strong className="text-foreground">Optional cloud sync:</strong> Signing in with Google
+            only syncs session totals and profile fields you choose to share on the leaderboard.
+          </p>
+          <p>
+            <strong className="text-foreground">No ad trackers:</strong> Focus contains zero
+            advertising SDKs, behavioral profiling, or third-party data resale.
+          </p>
+        </div>
+        <div className="mt-6">
+          <PillButton variant="outline" onClick={() => setPrivacyOpen(false)}>
+            Close
+          </PillButton>
+        </div>
       </Sheet>
 
       <Sheet open={confirmReset} onClose={() => setConfirmReset(false)}>
         <h2 className="text-xl font-semibold">Reset all statistics?</h2>
         <p className="mt-2 text-sm text-muted-foreground">
-          This removes your session history and streak. It can't be undone.
+          This removes your session history and streak. It can&apos;t be undone.
         </p>
         <div className="mt-6 space-y-2">
           <PillButton

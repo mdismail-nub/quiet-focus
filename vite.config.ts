@@ -79,12 +79,12 @@ export default defineConfig({
             ],
             manifest: {
               id: "/",
-              name: "Focus — Quiet Focus Timer",
+              name: "Focus — Make time for what matters",
               short_name: "Focus",
               description:
                 "A minimal focus timer with landscape immersive mode and offline support.",
-              theme_color: "#f5f5f5",
-              background_color: "#f5f5f5",
+              theme_color: "#F7F6F2",
+              background_color: "#F7F6F2",
               display: "standalone",
               start_url: "/",
               scope: "/",

@@ -11,6 +11,7 @@ import {
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from "firebase/auth";
 import { remainingMs, type Session } from "./stats";
 import { startAmbient, type Ambient } from "./ambient";
+import { clampAmbientVolume, updateLiveAmbientVolume } from "./ambient-controls";
 import {
   auth,
   formatFirebaseAuthError,
@@ -71,13 +72,25 @@ import {
   type NotificationSupportInfo,
 } from "./notification-client";
 import {
+  clearNativeCompletedSession,
+  getNativeTimerState,
   hideNativeSplashScreen,
+  isCapacitorAndroid,
   isCapacitorNative,
+  markNativeCompletionNotified,
+  pauseNativeTimerService,
   registerNativeAppLifecycle,
   registerNativeNotificationActionListener,
+  resumeNativeTimerService,
+  scheduleNativeDailyMotivationReminders,
+  setNativeKeepAwake,
+  startNativeTimerService,
+  stopNativeTimerService,
   syncNativeStatusBar,
+  syncNativeWidgetData,
   triggerNativeHaptic,
 } from "./capacitor-native";
+import { sanitizeWidgetStyle, type WidgetStyle } from "./widgets";
 import {
   playGentleChime,
   shouldPlayTimerChime,
@@ -99,12 +112,16 @@ export type Settings = {
   defaultMinutes: number;
   customMinutes: number;
   sound: boolean;
+  haptics: boolean;
   chimeTone: ChimeTone;
   chimeVolume: number;
   notify: boolean;
   theme: Theme;
   landscapeTheme: LandscapeTheme;
   ambient: Ambient;
+  ambientVolume: number;
+  ambientPaused: boolean;
+  widgetStyle: WidgetStyle;
   pomodoro: boolean;
   breakMinutes: number;
   dailyGoal: number;
@@ -130,12 +147,16 @@ const DEFAULT_SETTINGS: Settings = {
   defaultMinutes: 25,
   customMinutes: 15,
   sound: true,
+  haptics: true,
   chimeTone: "gentle-bell",
   chimeVolume: 0.6,
   notify: false,
   theme: "system",
   landscapeTheme: "minimal",
   ambient: "off",
+  ambientVolume: 0.7,
+  ambientPaused: false,
+  widgetStyle: "cotton_candy",
   pomodoro: false,
   breakMinutes: 5,
   dailyGoal: 60,
@@ -144,6 +165,11 @@ const DEFAULT_SETTINGS: Settings = {
   customBackgroundName: "",
   customBackgroundDim: 0.4,
 };
+
+function clampVolume(v: number | undefined, fallback = 0.7): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) return fallback;
+  return Math.min(1, Math.max(0.05, Math.round(v * 100) / 100));
+}
 
 const idle = (m: number, label = "", scheduleVersion = 0): Timer => ({
   minutes: m,
@@ -254,9 +280,25 @@ type Ctx = {
   uploadCustomBackground: (file: File) => Promise<boolean>;
   clearCustomBackground: () => Promise<void>;
   clearCustomBackgroundError: () => void;
+  // First-time onboarding & data export
+  onboardingCompleted: boolean;
+  completeOnboarding: () => void;
+  replayOnboarding: () => void;
+  exportDataJson: () => string;
 };
 
 const FocusCtx = createContext<Ctx | null>(null);
+
+const SSR_DEFAULT_NOTIFICATION_SUPPORT: NotificationSupportInfo = {
+  notificationApi: false,
+  serviceWorker: false,
+  pushManager: false,
+  actionsSupported: false,
+  isIOS: false,
+  isStandalone: false,
+  iosNeedsHomeScreen: false,
+  isNativeApp: false,
+};
 
 export function FocusProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
@@ -265,7 +307,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const [sessions, setSessions] = useState<FocusSessionRecord[]>([]);
   const [achievementUnlocks, setAchievementUnlocks] = useState<Record<string, number>>({});
   const [claimedChallenges, setClaimedChallenges] = useState<string[]>([]);
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(0);
   const [immersiveManual, setImmersiveManual] = useState(false);
 
   // Auth & Profile state
@@ -284,13 +326,14 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const [leaderboardVersion, setLeaderboardVersion] = useState(0);
 
   // Notification companion state
-  const [notificationPrefs, setNotificationPrefsState] = useState<NotificationPreferences>(() =>
-    defaultNotificationPreferences(),
-  );
+  const [notificationPrefs, setNotificationPrefsState] = useState<NotificationPreferences>(() => ({
+    ...defaultNotificationPreferences(),
+    updatedAt: 0,
+  }));
   const [notificationPermission, setNotificationPermission] =
     useState<NotificationPermissionState>("default");
-  const [notificationSupport, setNotificationSupport] = useState<NotificationSupportInfo>(() =>
-    getNotificationSupport(),
+  const [notificationSupport, setNotificationSupport] = useState<NotificationSupportInfo>(
+    SSR_DEFAULT_NOTIFICATION_SUPPORT,
   );
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushSyncPending, setPushSyncPending] = useState(false);
@@ -298,6 +341,8 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const [customBackgroundUrl, setCustomBackgroundUrl] = useState<string | null>(null);
   const [customBackgroundBusy, setCustomBackgroundBusy] = useState(false);
   const [customBackgroundError, setCustomBackgroundError] = useState<string | null>(null);
+
+  const [onboardingCompleted, setOnboardingCompleted] = useState(true);
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -310,6 +355,9 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const notificationPrefsRef = useRef(notificationPrefs);
   notificationPrefsRef.current = notificationPrefs;
   const notificationPrefsModifiedRef = useRef(false);
+  const completedSessionIdsRef = useRef<Set<string>>(new Set());
+  const achievementUnlocksRef = useRef(achievementUnlocks);
+  achievementUnlocksRef.current = achievementUnlocks;
   const syncingRef = useRef(false);
   const wasOfflineOrPendingRef = useRef(false);
 
@@ -318,11 +366,26 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     let active = true;
     const s = load("focus.settings", DEFAULT_SETTINGS);
     s.customBackgroundDim = clampBackgroundDim(s.customBackgroundDim);
+    s.ambientVolume = clampVolume(s.ambientVolume);
+    s.widgetStyle = sanitizeWidgetStyle(s.widgetStyle);
     setSettingsState(s);
 
     const rawSessions = loadJson<Session[]>("focus.sessions", []);
     const normalized = Array.isArray(rawSessions) ? rawSessions.map(normalizeSession) : [];
+    completedSessionIdsRef.current = new Set(normalized.map((item) => item.id));
     setSessions(normalized);
+
+    const storedOnboarding = localStorage.getItem("focus.onboardingCompleted");
+    if (storedOnboarding === "true") {
+      setOnboardingCompleted(true);
+    } else if (storedOnboarding === "false") {
+      setOnboardingCompleted(false);
+    } else if (normalized.length > 0) {
+      localStorage.setItem("focus.onboardingCompleted", "true");
+      setOnboardingCompleted(true);
+    } else {
+      setOnboardingCompleted(false);
+    }
 
     setAchievementUnlocks(loadJson<Record<string, number>>("focus.achievements", {}));
     setClaimedChallenges(loadJson<string[]>("focus.challenges", []));
@@ -344,6 +407,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     }
     timerRef.current = loadedTimer;
     setTimer(loadedTimer);
+    setNow(Date.now());
     setNotificationSupport(getNotificationSupport());
     setNotificationPermission(getPermissionState());
     setReady(true);
@@ -430,7 +494,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       if (isCapacitorNative()) {
         void syncNativeStatusBar({
           dark,
-          backgroundColor: dark ? "#29292b" : "#f5f5f5",
+          backgroundColor: dark ? "#29292b" : "#F7F6F2",
         });
       }
     };
@@ -552,6 +616,176 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     }
   }, [refreshProfile]);
 
+  const recordCompletedFocusSession = useCallback(
+    (params: {
+      sessionId: string;
+      startedAt: number;
+      endedAt: number;
+      minutes: number;
+      label?: string;
+    }): boolean => {
+      const { sessionId, startedAt, endedAt, minutes, label } = params;
+      if (
+        completedSessionIdsRef.current.has(sessionId) ||
+        sessionsRef.current.some((s) => s.id === sessionId)
+      ) {
+        return false;
+      }
+
+      completedSessionIdsRef.current.add(sessionId);
+      const st = settingsRef.current;
+      const sessionRecord: FocusSessionRecord = {
+        id: sessionId,
+        startedAt,
+        endedAt,
+        minutes,
+        ...(label?.trim() ? { label: label.trim().slice(0, 60) } : {}),
+        synced: false,
+      };
+
+      const nextSessions = [...sessionsRef.current, sessionRecord];
+      sessionsRef.current = nextSessions;
+      setSessions((prev) =>
+        prev.some((s) => s.id === sessionId) ? prev : [...prev, sessionRecord],
+      );
+
+      const { newlyUnlocked } = evaluateAchievements(
+        nextSessions,
+        st.dailyGoal,
+        achievementUnlocksRef.current,
+        endedAt,
+      );
+      if (Object.keys(newlyUnlocked).length > 0) {
+        setAchievementUnlocks((prev) => ({ ...prev, ...newlyUnlocked }));
+      }
+
+      const completedChallenges = evaluateDailyChallenges(
+        nextSessions,
+        st.dailyGoal,
+        endedAt,
+      ).filter((c) => c.completed);
+      if (completedChallenges.length > 0) {
+        setClaimedChallenges((prev) => {
+          const set = new Set(prev);
+          for (const c of completedChallenges) set.add(`${c.dayKey}_${c.id}`);
+          return Array.from(set);
+        });
+      }
+
+      const nextQueue = enqueuePendingSession(sessionRecord);
+      setSyncQueue(nextQueue);
+      const online = typeof navigator === "undefined" || navigator.onLine !== false;
+      setSyncStatus(online ? "waiting" : "offline");
+      if (!online) wasOfflineOrPendingRef.current = true;
+
+      if (userRef.current) {
+        void triggerSync();
+      }
+      return true;
+    },
+    [triggerSync],
+  );
+
+  const reconcileWithNativeTimerState = useCallback(async () => {
+    if (!isCapacitorAndroid()) return;
+    const nativeState = await getNativeTimerState();
+    if (!nativeState) return;
+
+    if (nativeState.backgroundCompleted) {
+      const bg = nativeState.backgroundCompleted;
+      if (bg.kind === "focus") {
+        recordCompletedFocusSession({
+          sessionId: bg.sessionId || createSessionId(bg.endedAt || Date.now()),
+          startedAt: bg.startedAt || bg.endedAt - bg.minutes * 60000,
+          endedAt: bg.endedAt || Date.now(),
+          minutes: bg.minutes,
+          label: bg.label,
+        });
+        const completedTimer: Timer = {
+          kind: "focus",
+          minutes: bg.minutes,
+          focusMinutes: nativeState.focusMinutes || bg.minutes,
+          label: bg.label || timerRef.current.label,
+          status: "completed",
+          startedAt: bg.startedAt || bg.endedAt - bg.minutes * 60000,
+          endAt: bg.endedAt || Date.now(),
+          leftMs: 0,
+          sessionId: bg.sessionId,
+          scheduleVersion: nativeState.scheduleVersion,
+        };
+        timerRef.current = completedTimer;
+        setTimer(completedTimer);
+      } else {
+        const nextIdle = idle(
+          nativeState.focusMinutes || settingsRef.current.defaultMinutes,
+          nativeState.label || timerRef.current.label,
+          nativeState.scheduleVersion,
+        );
+        timerRef.current = nextIdle;
+        setTimer(nextIdle);
+      }
+      await clearNativeCompletedSession();
+      return;
+    }
+
+    if (nativeState.updatedAt <= 0) return;
+
+    const cur = timerRef.current;
+    const externalMutation =
+      (nativeState.sessionId && nativeState.sessionId !== cur.sessionId) ||
+      nativeState.scheduleVersion > (cur.scheduleVersion ?? 0) ||
+      (nativeState.status !== "idle" && cur.status === "idle");
+
+    if (!externalMutation) return;
+
+    const nowMs = Date.now();
+    if (nativeState.status === "running") {
+      if (nativeState.endAt > nowMs) {
+        const syncedRunning: Timer = {
+          kind: nativeState.kind,
+          minutes: nativeState.minutes,
+          focusMinutes: nativeState.focusMinutes,
+          label: nativeState.label,
+          status: "running",
+          startedAt: nativeState.startedAt,
+          endAt: nativeState.endAt,
+          leftMs: Math.max(0, nativeState.endAt - nowMs),
+          sessionId: nativeState.sessionId,
+          scheduleVersion: nativeState.scheduleVersion,
+        };
+        timerRef.current = syncedRunning;
+        setTimer(syncedRunning);
+        setNow(nowMs);
+      }
+    } else if (nativeState.status === "paused") {
+      const syncedPaused: Timer = {
+        kind: nativeState.kind,
+        minutes: nativeState.minutes,
+        focusMinutes: nativeState.focusMinutes,
+        label: nativeState.label,
+        status: "paused",
+        startedAt: nativeState.startedAt,
+        endAt: 0,
+        leftMs: nativeState.leftMs,
+        sessionId: nativeState.sessionId,
+        scheduleVersion: nativeState.scheduleVersion,
+      };
+      timerRef.current = syncedPaused;
+      setTimer(syncedPaused);
+    } else if (
+      nativeState.status === "idle" &&
+      (cur.status === "running" || cur.status === "paused")
+    ) {
+      const syncedIdle = idle(
+        nativeState.focusMinutes || cur.focusMinutes,
+        nativeState.label || cur.label,
+        nativeState.scheduleVersion,
+      );
+      timerRef.current = syncedIdle;
+      setTimer(syncedIdle);
+    }
+  }, [recordCompletedFocusSession]);
+
   const syncNotificationPrefsNow = useCallback(async () => {
     const prefs = notificationPrefsRef.current;
     const status = timerRef.current.status;
@@ -608,6 +842,9 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         wasOfflineOrPendingRef.current = true;
         return;
       }
+      if (isCapacitorNative()) {
+        void reconcileWithNativeTimerState();
+      }
       const rec = await loadNotificationRecord().catch(() => null);
       if (!active) return;
       if (rec?.pendingSync) {
@@ -637,6 +874,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState === "visible") {
         setNow(Date.now());
         if (isCapacitorNative()) {
+          void reconcileWithNativeTimerState();
           void refreshPermissionState().then((perm) => {
             if (active) setNotificationPermission(perm);
           });
@@ -655,6 +893,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       void registerNativeAppLifecycle({
         onResume: () => {
           setNow(Date.now());
+          void reconcileWithNativeTimerState();
           void refreshPermissionState().then((perm) => {
             if (active) setNotificationPermission(perm);
           });
@@ -679,7 +918,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       removeNativeAppListener?.();
       window.clearInterval(intervalId);
     };
-  }, [ready, triggerSync, serverOnline, syncNotificationPrefsNow]);
+  }, [ready, triggerSync, serverOnline, syncNotificationPrefsNow, reconcileWithNativeTimerState]);
 
   // Sync automatically when user finishes signing in
   useEffect(() => {
@@ -697,15 +936,35 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(id);
   }, [running]);
 
-  // Ambient sound only while a focus session runs.
+  // Ambient sound only while a focus session runs (and not paused locally).
   useEffect(() => {
-    if (!running || timer.kind !== "focus" || settings.ambient === "off") return;
-    return startAmbient(settings.ambient);
-  }, [running, timer.kind, settings.ambient]);
+    if (
+      !running ||
+      timer.kind !== "focus" ||
+      settings.ambient === "off" ||
+      settings.ambientPaused
+    ) {
+      return;
+    }
+    return startAmbient(settings.ambient, clampAmbientVolume(settings.ambientVolume));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, timer.kind, settings.ambient, settings.ambientPaused]);
 
-  // Keep the screen on during sessions where the Wake Lock API exists; re-acquire after tab switches.
   useEffect(() => {
-    if (!running || !settings.keepAwake || !("wakeLock" in navigator)) return;
+    updateLiveAmbientVolume(settings.ambientVolume);
+  }, [settings.ambientVolume]);
+
+  // Keep the screen on during sessions via Web Wake Lock and native Android FLAG_KEEP_SCREEN_ON.
+  useEffect(() => {
+    const keepOn = running && settings.keepAwake;
+    if (isCapacitorNative()) {
+      void setNativeKeepAwake(keepOn);
+    }
+    if (!keepOn || !("wakeLock" in navigator)) {
+      return () => {
+        if (isCapacitorNative()) void setNativeKeepAwake(false);
+      };
+    }
     let lock: WakeLockSentinel | null = null;
     let alive = true;
     const get = () => {
@@ -724,8 +983,20 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       alive = false;
       document.removeEventListener("visibilitychange", get);
       lock?.release().catch(() => {});
+      if (isCapacitorNative()) void setNativeKeepAwake(false);
     };
   }, [running, settings.keepAwake]);
+
+  // Suppress motivational reminders while an active session is running on native Android.
+  useEffect(() => {
+    if (!ready || !isCapacitorNative()) return;
+    const np = notificationPrefsRef.current;
+    if (!np.enabled || !np.dailyMotivation) return;
+    void scheduleNativeDailyMotivationReminders(
+      np,
+      timer.status === "running" ? "running" : timer.status === "paused" ? "paused" : "idle",
+    );
+  }, [ready, timer.status]);
 
   // Completion detection, computed from the end timestamp so it never drifts.
   useEffect(() => {
@@ -733,6 +1004,21 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     const st = settingsRef.current;
     const np = notificationPrefsRef.current;
     const perm = getPermissionState();
+    const activeSessionId = timer.sessionId || createSessionId(timer.endAt);
+
+    if (timer.kind === "focus") {
+      const alreadyRecorded =
+        completedSessionIdsRef.current.has(activeSessionId) ||
+        sessionsRef.current.some((s) => s.id === activeSessionId);
+
+      if (alreadyRecorded) {
+        const completedTimer: Timer = { ...timer, status: "completed", leftMs: 0 };
+        timerRef.current = completedTimer;
+        setTimer(completedTimer);
+        return;
+      }
+    }
+
     const shouldPlaySound = shouldPlayTimerChime({
       settingsSound: st.sound,
       companionEnabled: np.enabled,
@@ -744,16 +1030,28 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         volume: st.chimeVolume,
       });
     }
-    void triggerNativeHaptic("success");
+    if (st.haptics) {
+      void triggerNativeHaptic("success");
+    }
 
-    const activeSessionId = timer.sessionId || createSessionId(timer.endAt);
     void closeAppNotificationsByTag("focus-active-session");
+    if (isCapacitorAndroid()) {
+      void markNativeCompletionNotified(activeSessionId);
+      void stopNativeTimerService({
+        focusMinutes: timer.focusMinutes,
+        status: timer.kind === "break" ? "idle" : "completed",
+        label: timer.label,
+      });
+    }
 
     if (timer.kind === "break") {
       const nextIdle = idle(timer.focusMinutes, timer.label, (timer.scheduleVersion ?? 0) + 1);
       timerRef.current = nextIdle;
       setTimer(nextIdle);
-      if ((np.enabled && np.breakReminders && perm === "granted") || st.notify) {
+      if (
+        !isCapacitorAndroid() &&
+        ((np.enabled && np.breakReminders && perm === "granted") || st.notify)
+      ) {
         void showAppNotification(
           buildBreakCompletePayload({
             sessionId: activeSessionId,
@@ -762,60 +1060,33 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           }),
         );
       }
-      void cancelSessionScheduleOnServer({
-        sessionId: activeSessionId,
-        nextStatus: "idle",
-      });
+      if (!isCapacitorAndroid()) {
+        void cancelSessionScheduleOnServer({
+          sessionId: activeSessionId,
+          nextStatus: "idle",
+        });
+      }
       return;
     }
 
     const endedAt = timer.endAt;
     const startedAt = timer.startedAt || endedAt - timer.minutes * 60000;
-    const sessionRecord: FocusSessionRecord = {
-      id: activeSessionId,
+    recordCompletedFocusSession({
+      sessionId: activeSessionId,
       startedAt,
       endedAt,
       minutes: timer.minutes,
-      ...(timer.label ? { label: timer.label.slice(0, 60) } : {}),
-      synced: false,
-    };
-
-    const nextSessions = [...sessionsRef.current, sessionRecord];
-    setSessions(nextSessions);
-
-    // Record local single-grant achievement & daily challenge unlocks
-    const { newlyUnlocked } = evaluateAchievements(
-      nextSessions,
-      st.dailyGoal,
-      achievementUnlocks,
-      endedAt,
-    );
-    if (Object.keys(newlyUnlocked).length > 0) {
-      setAchievementUnlocks((prev) => ({ ...prev, ...newlyUnlocked }));
-    }
-
-    const completedChallenges = evaluateDailyChallenges(nextSessions, st.dailyGoal, endedAt).filter(
-      (c) => c.completed,
-    );
-    if (completedChallenges.length > 0) {
-      setClaimedChallenges((prev) => {
-        const set = new Set(prev);
-        for (const c of completedChallenges) set.add(`${c.dayKey}_${c.id}`);
-        return Array.from(set);
-      });
-    }
-
-    // Enqueue persistently for idempotent server sync
-    const nextQueue = enqueuePendingSession(sessionRecord);
-    setSyncQueue(nextQueue);
-    setSyncStatus(serverOnline ? "waiting" : "offline");
-    if (!serverOnline) wasOfflineOrPendingRef.current = true;
+      label: timer.label,
+    });
 
     const completedTimer: Timer = { ...timer, status: "completed", leftMs: 0 };
     timerRef.current = completedTimer;
     setTimer(completedTimer);
 
-    if ((np.enabled && np.sessionCompletion && perm === "granted") || st.notify) {
+    if (
+      !isCapacitorAndroid() &&
+      ((np.enabled && np.sessionCompletion && perm === "granted") || st.notify)
+    ) {
       void showAppNotification(
         buildSessionCompletePayload({
           sessionId: activeSessionId,
@@ -825,15 +1096,13 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         }),
       );
     }
-    void cancelSessionScheduleOnServer({
-      sessionId: activeSessionId,
-      nextStatus: "idle",
-    });
-
-    if (userRef.current) {
-      void triggerSync();
+    if (!isCapacitorAndroid()) {
+      void cancelSessionScheduleOnServer({
+        sessionId: activeSessionId,
+        nextStatus: "idle",
+      });
     }
-  }, [now, timer, achievementUnlocks, serverOnline, triggerSync]);
+  }, [now, timer, recordCompletedFocusSession]);
 
   const left = running ? remainingMs(timer.endAt, now) : timer.leftMs;
 
@@ -842,6 +1111,15 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       const next = { ...s, ...p };
       if (p.customBackgroundDim !== undefined) {
         next.customBackgroundDim = clampBackgroundDim(p.customBackgroundDim);
+      }
+      if (p.ambientVolume !== undefined) {
+        next.ambientVolume = clampVolume(p.ambientVolume, s.ambientVolume);
+      }
+      if (p.widgetStyle !== undefined) {
+        next.widgetStyle = sanitizeWidgetStyle(p.widgetStyle);
+      }
+      if (p.ambient !== undefined && p.ambient !== s.ambient) {
+        next.ambientPaused = false;
       }
       settingsRef.current = next;
       return next;
@@ -1091,7 +1369,9 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     if (settingsRef.current.sound) {
       warmUpChimeAudio();
     }
-    void triggerNativeHaptic("light");
+    if (settingsRef.current.haptics) {
+      void triggerNativeHaptic("light");
+    }
 
     const sessionId = createSessionId(n);
     const scheduleVersion = (cur.scheduleVersion ?? 0) + 1;
@@ -1106,30 +1386,44 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       scheduleVersion,
     }));
 
-    const np = notificationPrefsRef.current;
-    if (np.enabled && (getPermissionState() === "granted" || isCapacitorNative())) {
-      if (np.sessionOngoing) {
-        void showAppNotification(
-          buildFocusStartPayload({
+    if (isCapacitorAndroid()) {
+      void startNativeTimerService({
+        kind: "focus",
+        sessionId,
+        label: cur.label,
+        minutes: cur.focusMinutes,
+        focusMinutes: cur.focusMinutes,
+        startedAt: n,
+        endAt,
+        leftMs: cur.focusMinutes * 60000,
+        scheduleVersion,
+      });
+    } else {
+      const np = notificationPrefsRef.current;
+      if (np.enabled && (getPermissionState() === "granted" || isCapacitorNative())) {
+        if (np.sessionOngoing) {
+          void showAppNotification(
+            buildFocusStartPayload({
+              sessionId,
+              scheduleVersion,
+              minutes: cur.focusMinutes,
+              remainingMinutes: cur.focusMinutes,
+              endAt,
+              label: cur.label,
+              timezone: np.timezone,
+            }),
+          );
+        }
+        if (np.sessionCompletion) {
+          void syncSessionScheduleToServer({
             sessionId,
             scheduleVersion,
+            kind: "focus",
+            expectedEndAt: endAt,
             minutes: cur.focusMinutes,
-            remainingMinutes: cur.focusMinutes,
-            endAt,
             label: cur.label,
-            timezone: np.timezone,
-          }),
-        );
-      }
-      if (np.sessionCompletion) {
-        void syncSessionScheduleToServer({
-          sessionId,
-          scheduleVersion,
-          kind: "focus",
-          expectedEndAt: endAt,
-          minutes: cur.focusMinutes,
-          label: cur.label,
-        });
+          });
+        }
       }
     }
   }, [updateTimerSync]);
@@ -1145,7 +1439,9 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     if (st.sound) {
       warmUpChimeAudio();
     }
-    void triggerNativeHaptic("light");
+    if (st.haptics) {
+      void triggerNativeHaptic("light");
+    }
     if (
       shouldPlayTimerChime({
         settingsSound: st.sound,
@@ -1176,7 +1472,23 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       scheduleVersion,
     }));
 
-    if (np.enabled && np.breakReminders && (getPermissionState() === "granted" || isCapacitorNative())) {
+    if (isCapacitorAndroid()) {
+      void startNativeTimerService({
+        kind: "break",
+        sessionId,
+        label: "Break",
+        minutes: b,
+        focusMinutes: cur.focusMinutes,
+        startedAt: n,
+        endAt,
+        leftMs: b * 60000,
+        scheduleVersion,
+      });
+    } else if (
+      np.enabled &&
+      np.breakReminders &&
+      (getPermissionState() === "granted" || isCapacitorNative())
+    ) {
       void showAppNotification(
         buildBreakStartPayload({
           sessionId,
@@ -1200,7 +1512,9 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const pause = useCallback(() => {
     const cur = timerRef.current;
     if (cur.status !== "running") return;
-    void triggerNativeHaptic("light");
+    if (settingsRef.current.haptics) {
+      void triggerNativeHaptic("light");
+    }
     const leftMsNow = remainingMs(cur.endAt, Date.now());
     const scheduleVersion = (cur.scheduleVersion ?? 0) + 1;
     const sessionId = cur.sessionId || createSessionId(Date.now());
@@ -1213,22 +1527,29 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       scheduleVersion,
     }));
 
-    const np = notificationPrefsRef.current;
-    if (np.enabled && np.sessionOngoing && getPermissionState() === "granted") {
-      void showAppNotification(
-        buildFocusPausedPayload({
-          sessionId,
-          scheduleVersion,
-          remainingMinutes: Math.max(1, Math.ceil(leftMsNow / 60000)),
-          label: cur.label,
-        }),
-      );
+    if (isCapacitorAndroid()) {
+      void pauseNativeTimerService({
+        leftMs: leftMsNow,
+        scheduleVersion,
+      });
+    } else {
+      const np = notificationPrefsRef.current;
+      if (np.enabled && np.sessionOngoing && getPermissionState() === "granted") {
+        void showAppNotification(
+          buildFocusPausedPayload({
+            sessionId,
+            scheduleVersion,
+            remainingMinutes: Math.max(1, Math.ceil(leftMsNow / 60000)),
+            label: cur.label,
+          }),
+        );
+      }
+      void cancelSessionScheduleOnServer({
+        sessionId,
+        scheduleVersion,
+        nextStatus: "paused",
+      });
     }
-    void cancelSessionScheduleOnServer({
-      sessionId,
-      scheduleVersion,
-      nextStatus: "paused",
-    });
   }, [updateTimerSync]);
 
   const resume = useCallback(() => {
@@ -1237,7 +1558,9 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     if (settingsRef.current.sound) {
       warmUpChimeAudio();
     }
-    void triggerNativeHaptic("light");
+    if (settingsRef.current.haptics) {
+      void triggerNativeHaptic("light");
+    }
     const n = Date.now();
     setNow(n);
     const endAt = n + cur.leftMs;
@@ -1252,44 +1575,52 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       scheduleVersion,
     }));
 
-    const np = notificationPrefsRef.current;
-    if (np.enabled && (getPermissionState() === "granted" || isCapacitorNative())) {
-      const remMins = Math.max(1, Math.ceil(cur.leftMs / 60000));
-      if (cur.kind === "focus" && np.sessionOngoing) {
-        void showAppNotification(
-          buildFocusStartPayload({
+    if (isCapacitorAndroid()) {
+      void resumeNativeTimerService({
+        endAt,
+        leftMs: cur.leftMs,
+        scheduleVersion,
+      });
+    } else {
+      const np = notificationPrefsRef.current;
+      if (np.enabled && (getPermissionState() === "granted" || isCapacitorNative())) {
+        const remMins = Math.max(1, Math.ceil(cur.leftMs / 60000));
+        if (cur.kind === "focus" && np.sessionOngoing) {
+          void showAppNotification(
+            buildFocusStartPayload({
+              sessionId,
+              scheduleVersion,
+              minutes: cur.minutes,
+              remainingMinutes: remMins,
+              endAt,
+              label: cur.label,
+              timezone: np.timezone,
+            }),
+          );
+        } else if (cur.kind === "break" && np.breakReminders) {
+          void showAppNotification(
+            buildBreakStartPayload({
+              sessionId,
+              scheduleVersion,
+              minutes: cur.minutes,
+              endAt,
+              timezone: np.timezone,
+            }),
+          );
+        }
+        if (
+          (cur.kind === "focus" && np.sessionCompletion) ||
+          (cur.kind === "break" && np.breakReminders)
+        ) {
+          void syncSessionScheduleToServer({
             sessionId,
             scheduleVersion,
+            kind: cur.kind,
+            expectedEndAt: endAt,
             minutes: cur.minutes,
-            remainingMinutes: remMins,
-            endAt,
             label: cur.label,
-            timezone: np.timezone,
-          }),
-        );
-      } else if (cur.kind === "break" && np.breakReminders) {
-        void showAppNotification(
-          buildBreakStartPayload({
-            sessionId,
-            scheduleVersion,
-            minutes: cur.minutes,
-            endAt,
-            timezone: np.timezone,
-          }),
-        );
-      }
-      if (
-        (cur.kind === "focus" && np.sessionCompletion) ||
-        (cur.kind === "break" && np.breakReminders)
-      ) {
-        void syncSessionScheduleToServer({
-          sessionId,
-          scheduleVersion,
-          kind: cur.kind,
-          expectedEndAt: endAt,
-          minutes: cur.minutes,
-          label: cur.label,
-        });
+          });
+        }
       }
     }
   }, [updateTimerSync]);
@@ -1297,31 +1628,58 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const reset = useCallback(() => {
     const cur = timerRef.current;
     const scheduleVersion = (cur.scheduleVersion ?? 0) + 1;
-    void triggerNativeHaptic("warning");
+    if (settingsRef.current.haptics) {
+      void triggerNativeHaptic("warning");
+    }
     void closeAppNotificationsByTag("focus-active-session");
-    void cancelSessionScheduleOnServer({
-      ...(cur.sessionId ? { sessionId: cur.sessionId } : {}),
-      scheduleVersion,
-      nextStatus: "idle",
-    });
+    if (isCapacitorAndroid()) {
+      void stopNativeTimerService({
+        focusMinutes: cur.focusMinutes,
+        status: "idle",
+        label: cur.label,
+      });
+    } else {
+      void cancelSessionScheduleOnServer({
+        ...(cur.sessionId ? { sessionId: cur.sessionId } : {}),
+        scheduleVersion,
+        nextStatus: "idle",
+      });
+    }
     updateTimerSync((t) => idle(t.focusMinutes, t.label, scheduleVersion));
   }, [updateTimerSync]);
 
   const end = useCallback(() => {
     const cur = timerRef.current;
     const scheduleVersion = (cur.scheduleVersion ?? 0) + 1;
-    void triggerNativeHaptic("warning");
+    if (settingsRef.current.haptics) {
+      void triggerNativeHaptic("warning");
+    }
     void closeAppNotificationsByTag("focus-active-session");
-    void cancelSessionScheduleOnServer({
-      ...(cur.sessionId ? { sessionId: cur.sessionId } : {}),
-      scheduleVersion,
-      nextStatus: "idle",
-    });
+    if (isCapacitorAndroid()) {
+      void stopNativeTimerService({
+        focusMinutes: cur.focusMinutes,
+        status: "idle",
+        label: cur.label,
+      });
+    } else {
+      void cancelSessionScheduleOnServer({
+        ...(cur.sessionId ? { sessionId: cur.sessionId } : {}),
+        scheduleVersion,
+        nextStatus: "idle",
+      });
+    }
     updateTimerSync((t) => idle(t.focusMinutes, t.label, scheduleVersion));
   }, [updateTimerSync]);
 
   const dismiss = useCallback(() => {
     const cur = timerRef.current;
+    if (isCapacitorAndroid()) {
+      void stopNativeTimerService({
+        focusMinutes: cur.focusMinutes,
+        status: "idle",
+        label: cur.label,
+      });
+    }
     updateTimerSync((t) => idle(t.focusMinutes, t.label, (cur.scheduleVersion ?? 0) + 1));
   }, [updateTimerSync]);
 
@@ -1431,6 +1789,8 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     [profile, setSettings],
   );
 
+  const effectiveNow = ready ? now || Date.now() : 0;
+
   const gamification = useMemo(
     () =>
       computeGamificationSummary(
@@ -1438,17 +1798,72 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         settings.dailyGoal,
         achievementUnlocks,
         claimedChallenges,
+        effectiveNow,
       ),
-    [sessions, settings.dailyGoal, achievementUnlocks, claimedChallenges],
+    [sessions, settings.dailyGoal, achievementUnlocks, claimedChallenges, effectiveNow],
   );
 
-  const analytics = useMemo(() => computeAnalytics(sessions), [sessions]);
+  const analytics = useMemo(
+    () => computeAnalytics(sessions, effectiveNow),
+    [sessions, effectiveNow],
+  );
 
   const pendingCount = syncQueue.length;
   const pendingMinutes = useMemo(
     () => syncQueue.reduce((sum, item) => sum + item.minutes, 0),
     [syncQueue],
   );
+
+  // Keep native Android Home Screen Widgets synchronized with live goal, streak & widget theme.
+  useEffect(() => {
+    if (!ready || !isCapacitorAndroid()) return;
+    void syncNativeWidgetData({
+      todayMinutes: analytics.todayMinutes,
+      dailyGoal: settings.dailyGoal,
+      currentStreak: gamification.streak.currentStreak,
+      longestStreak: gamification.streak.longestStreak,
+      widgetStyle: settings.widgetStyle,
+      sound: settings.sound,
+      sessionCompletion: notificationPrefs.sessionCompletion,
+      breakReminders: notificationPrefs.breakReminders,
+    });
+  }, [
+    ready,
+    analytics.todayMinutes,
+    gamification.streak.currentStreak,
+    gamification.streak.longestStreak,
+    settings.dailyGoal,
+    settings.widgetStyle,
+    settings.sound,
+    notificationPrefs.sessionCompletion,
+    notificationPrefs.breakReminders,
+  ]);
+
+  const completeOnboarding = useCallback(() => {
+    localStorage.setItem("focus.onboardingCompleted", "true");
+    setOnboardingCompleted(true);
+  }, []);
+
+  const replayOnboarding = useCallback(() => {
+    localStorage.setItem("focus.onboardingCompleted", "false");
+    setOnboardingCompleted(false);
+  }, []);
+
+  const exportDataJson = useCallback(() => {
+    return JSON.stringify(
+      {
+        app: "Focus",
+        version: "1.0.0",
+        exportedAt: new Date().toISOString(),
+        settings: settingsRef.current,
+        sessions: sessionsRef.current,
+        achievementUnlocks: achievementUnlocksRef.current,
+        claimedChallenges,
+      },
+      null,
+      2,
+    );
+  }, [claimedChallenges]);
 
   const value = useMemo<Ctx>(
     () => ({
@@ -1470,6 +1885,8 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       end,
       dismiss,
       clearStats: () => {
+        completedSessionIdsRef.current.clear();
+        sessionsRef.current = [];
         setSessions([]);
         setAchievementUnlocks({});
         setClaimedChallenges([]);
@@ -1516,6 +1933,10 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       uploadCustomBackground,
       clearCustomBackground,
       clearCustomBackgroundError,
+      onboardingCompleted,
+      completeOnboarding,
+      replayOnboarding,
+      exportDataJson,
     }),
     [
       ready,
@@ -1573,6 +1994,10 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       uploadCustomBackground,
       clearCustomBackground,
       clearCustomBackgroundError,
+      onboardingCompleted,
+      completeOnboarding,
+      replayOnboarding,
+      exportDataJson,
     ],
   );
 

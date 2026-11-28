@@ -1,11 +1,28 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Bell, Check, Image as ImageIcon, Minus, Plus, Volume2, VolumeX, X } from "lucide-react";
+import {
+  Bell,
+  ChevronRight,
+  Flame,
+  Image as ImageIcon,
+  Minus,
+  Pause,
+  Play,
+  Plus,
+  Target,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
 import { useFocus } from "@/lib/focus-store";
 import { formatClock } from "@/lib/stats";
-import type { Ambient } from "@/lib/ambient";
+import { AMBIENT_OPTIONS, clampAmbientVolume } from "@/lib/ambient-controls";
 import { clampBackgroundDim } from "@/lib/custom-background-db";
 import { useOrientationImmersive } from "@/lib/use-orientation";
+import { getTimeBasedGreeting, pickCompletionMessage } from "@/lib/widgets";
+import { CloudMascot, type CloudExpression } from "@/components/CloudMascot";
+import { FirstTimeOnboarding } from "@/components/FirstTimeOnboarding";
+import { SplashLaunchGate } from "@/components/SplashLaunchGate";
 import { LandscapeFocus } from "@/components/LandscapeFocus";
 import { NotificationOnboarding } from "@/components/NotificationOnboarding";
 import { CustomBackgroundControls } from "@/components/CustomBackgroundControls";
@@ -16,9 +33,9 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Focus — a quiet focus timer" },
+      { title: "Focus — Make time for what matters" },
       { name: "description", content: "Pick a duration, start the timer and get to work." },
-      { property: "og:title", content: "Focus — a quiet focus timer" },
+      { property: "og:title", content: "Focus — Make time for what matters" },
       { property: "og:description", content: "Pick a duration, start the timer and get to work." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -29,14 +46,6 @@ export const Route = createFileRoute("/")({
 
 const PRESETS = [25, 50, 90];
 
-const AMBIENT_OPTIONS: { id: Ambient; label: string }[] = [
-  { id: "off", label: "Off" },
-  { id: "rain", label: "Rain" },
-  { id: "ocean", label: "Ocean" },
-  { id: "fire", label: "Fireplace" },
-  { id: "white", label: "White noise" },
-];
-
 function FocusScreen() {
   const f = useFocus();
   const { isImmersive, enterImmersive, exitImmersive } = useOrientationImmersive();
@@ -44,16 +53,32 @@ function FocusScreen() {
   const [ambientOpen, setAmbientOpen] = useState(false);
   const [bgOpen, setBgOpen] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
-  const { timer, settings } = f;
+  const { timer, settings, gamification, analytics, sessions } = f;
+
+  if (f.ready && !f.onboardingCompleted) {
+    return (
+      <SplashLaunchGate>
+        <FirstTimeOnboarding />
+      </SplashLaunchGate>
+    );
+  }
 
   if (isImmersive) {
-    return <LandscapeFocus onExit={exitImmersive} />;
+    return (
+      <SplashLaunchGate>
+        <LandscapeFocus onExit={exitImmersive} />
+      </SplashLaunchGate>
+    );
   }
 
   const hasCustomBg = Boolean(settings.customBackgroundEnabled && f.customBackgroundUrl);
 
   if (timer.status === "completed") {
-    return <Completed onImmersive={enterImmersive} />;
+    return (
+      <SplashLaunchGate>
+        <Completed onImmersive={enterImmersive} />
+      </SplashLaunchGate>
+    );
   }
 
   const active = timer.status === "running" || timer.status === "paused";
@@ -62,8 +87,25 @@ function FocusScreen() {
   const isCustom = !PRESETS.includes(timer.minutes);
   const ambientLabel = AMBIENT_OPTIONS.find((a) => a.id === settings.ambient)?.label ?? "Off";
 
+  const greeting = f.ready ? getTimeBasedGreeting() : "Ready to focus?";
+  const hourNow = f.ready ? new Date().getHours() : 12;
+  const todayMinutes = analytics.todayMinutes;
+  const currentStreak = gamification.streak.currentStreak;
+  const mascotExpression: CloudExpression =
+    timer.status === "paused"
+      ? "sleeping"
+      : timer.status === "running"
+        ? timer.kind === "break"
+          ? "happy"
+          : "focused"
+        : hourNow >= 22 && todayMinutes === 0
+          ? "sleeping"
+          : currentStreak > 0 || todayMinutes > 0
+            ? "excited"
+            : "happy";
+
   const heading = !active
-    ? "Ready to focus?"
+    ? greeting
     : timer.status === "paused"
       ? "Paused"
       : timer.kind === "break"
@@ -74,261 +116,333 @@ function FocusScreen() {
     ? timer.kind === "break"
       ? `${timer.minutes} minute break`
       : `${timer.minutes} minute session`
-    : "Choose a duration and begin.";
+    : "Make time for what matters.";
+
+  const recentSessions = sessions.slice(-2).reverse();
+  const goalPct =
+    settings.dailyGoal > 0
+      ? Math.min(100, Math.round((todayMinutes / settings.dailyGoal) * 100))
+      : 0;
 
   return (
-    <div className="screen-in relative mx-auto flex min-h-dvh w-full max-w-md flex-col">
-      {hasCustomBg && f.customBackgroundUrl && (
-        <div
-          aria-hidden="true"
-          data-testid="custom-focus-background"
-          className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
-        >
-          <img src={f.customBackgroundUrl} alt="" className="size-full object-cover" />
+    <SplashLaunchGate>
+      <div className="screen-in relative mx-auto flex min-h-dvh w-full max-w-md flex-col">
+        {hasCustomBg && f.customBackgroundUrl && (
           <div
-            className="absolute inset-0 backdrop-blur-[1px]"
-            style={{
-              backgroundColor: `rgba(12, 13, 18, ${clampBackgroundDim(settings.customBackgroundDim)})`,
-            }}
-          />
-        </div>
-      )}
-
-      <div className={cn("relative z-10 flex flex-1 flex-col", hasCustomBg && "text-white")}>
-        <Header onImmersive={enterImmersive} contrastOverBg={hasCustomBg} />
-
-        <div className="mt-2 flex items-start justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <h1 className="text-[26px] font-semibold tracking-tight">{heading}</h1>
-            <p
-              className={cn(
-                "mt-1 text-sm",
-                hasCustomBg ? "text-white/80" : "text-muted-foreground",
-              )}
-            >
-              {subheading}
-            </p>
-          </div>
-        </div>
-
-        {/* Optional lightweight session label */}
-        <div className="mt-3 min-h-7">
-          {!active ? (
-            <input
-              type="text"
-              value={timer.label}
-              maxLength={60}
-              aria-label="Session focus task"
-              placeholder="Add a focus task (optional)"
-              onChange={(e) => f.setLabel(e.target.value)}
-              className={cn(
-                "w-full border-b border-transparent bg-transparent py-1 text-sm focus:outline-hidden",
-                hasCustomBg
-                  ? "text-white placeholder:text-white/65 focus:border-white/40"
-                  : "text-foreground placeholder:text-muted-foreground/70 focus:border-border",
-              )}
+            aria-hidden="true"
+            data-testid="custom-focus-background"
+            className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+          >
+            <img src={f.customBackgroundUrl} alt="" className="size-full object-cover" />
+            <div
+              className="absolute inset-0 backdrop-blur-[1px]"
+              style={{
+                backgroundColor: `rgba(12, 13, 18, ${clampBackgroundDim(settings.customBackgroundDim)})`,
+              }}
             />
-          ) : timer.label.trim() ? (
-            <p
-              className={cn(
-                "truncate py-1 text-sm font-medium",
-                hasCustomBg ? "text-white/90" : "text-foreground/85",
-              )}
-            >
-              {timer.label.trim()}
-            </p>
-          ) : null}
-        </div>
-
-        <div className="flex flex-1 flex-col justify-center py-6">
-          <TimerRing
-            progress={progress}
-            ringFill={hasCustomBg ? "rgba(14, 16, 22, 0.56)" : "var(--color-card)"}
-            trackStroke={hasCustomBg ? "rgba(255, 255, 255, 0.24)" : "var(--color-track)"}
-          >
-            <span className="text-[11px] font-semibold tracking-[0.18em] text-primary">
-              {timer.kind === "break" ? "BREAK" : "FOCUS SESSION"}
-            </span>
-            <span
-              className={cn(
-                "mt-2 text-6xl font-bold tracking-tight tabular-nums",
-                hasCustomBg && "text-white",
-              )}
-              aria-live="off"
-            >
-              {f.ready ? formatClock(f.left) : "--:--"}
-            </span>
-            <span
-              className={cn(
-                "mt-3 max-w-[180px] truncate text-sm",
-                hasCustomBg ? "text-white/75" : "text-muted-foreground",
-              )}
-            >
-              {timer.kind === "break" ? "Step back and rest." : "One thing at a time."}
-            </span>
-          </TimerRing>
-        </div>
-
-        {/* Quiet utility strip: ambient sound, custom background & pomodoro status */}
-        <div
-          className={cn(
-            "mb-3 flex flex-wrap items-center justify-center gap-1.5 text-xs",
-            hasCustomBg ? "text-white/80" : "text-muted-foreground",
-          )}
-        >
-          <button
-            type="button"
-            onClick={() => setAmbientOpen(true)}
-            className={cn(
-              "press flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors",
-              hasCustomBg
-                ? "bg-black/30 text-white backdrop-blur-md hover:bg-black/45"
-                : "hover:bg-secondary hover:text-foreground",
-            )}
-          >
-            {settings.ambient === "off" ? (
-              <VolumeX className="size-3.5" strokeWidth={1.75} />
-            ) : (
-              <Volume2 className="size-3.5 text-primary" strokeWidth={1.75} />
-            )}
-            <span>Sound: {ambientLabel}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setBgOpen(true)}
-            aria-label="Customize focus background"
-            className={cn(
-              "press flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors",
-              hasCustomBg
-                ? "bg-black/30 text-white backdrop-blur-md hover:bg-black/45"
-                : "hover:bg-secondary hover:text-foreground",
-            )}
-          >
-            <ImageIcon
-              className={cn("size-3.5", hasCustomBg && "text-primary")}
-              strokeWidth={1.75}
-            />
-            <span>{hasCustomBg ? "Background: On" : "Background"}</span>
-          </button>
-
-          {settings.pomodoro && (
-            <span
-              className={cn(
-                "rounded-full px-2 py-0.5",
-                hasCustomBg ? "bg-black/25 text-white/85 backdrop-blur-md" : "",
-              )}
-            >
-              · {settings.breakMinutes}m break
-            </span>
-          )}
-        </div>
-
-        {!active && (
-          <div className="mb-5 grid grid-cols-4 gap-2" role="radiogroup" aria-label="Duration">
-            {PRESETS.map((m) => (
-              <Chip
-                key={m}
-                selected={timer.minutes === m}
-                contrastOverBg={hasCustomBg}
-                onClick={() => f.selectMinutes(m)}
-              >
-                {m} min
-              </Chip>
-            ))}
-            <Chip
-              selected={isCustom}
-              contrastOverBg={hasCustomBg}
-              onClick={() => setCustomOpen(true)}
-            >
-              {isCustom ? `${timer.minutes} min` : "Custom"}
-            </Chip>
           </div>
         )}
 
-        <div className="space-y-1 pb-2">
-          {timer.status === "idle" && (
-            <PillButton
-              onClick={f.start}
-              className={hasCustomBg ? "!bg-white !text-neutral-950 hover:!bg-white/90" : ""}
-            >
-              Start focusing
-            </PillButton>
-          )}
-          {timer.status === "running" && (
-            <PillButton
-              onClick={f.pause}
-              className={hasCustomBg ? "!bg-white !text-neutral-950 hover:!bg-white/90" : ""}
-            >
-              Pause
-            </PillButton>
-          )}
-          {timer.status === "paused" && (
-            <PillButton
-              onClick={f.resume}
-              className={hasCustomBg ? "!bg-white !text-neutral-950 hover:!bg-white/90" : ""}
-            >
-              Resume
-            </PillButton>
-          )}
-          {active ? (
-            <div className="grid grid-cols-2">
-              <PillButton
-                variant="ghost"
-                onClick={f.reset}
-                className={hasCustomBg ? "!text-white/85 hover:!bg-white/10 hover:!text-white" : ""}
+        <div className={cn("relative z-10 flex flex-1 flex-col", hasCustomBg && "text-white")}>
+          <Header onImmersive={enterImmersive} contrastOverBg={hasCustomBg} />
+
+          <div className="mt-1 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <h1 className="text-[26px] font-semibold tracking-tight">{heading}</h1>
+              <p
+                className={cn(
+                  "mt-0.5 text-sm",
+                  hasCustomBg ? "text-white/80" : "text-muted-foreground",
+                )}
               >
-                Reset
-              </PillButton>
-              <PillButton
-                variant="ghost"
-                onClick={() => {
-                  if (timer.kind === "break") {
-                    f.end();
-                  } else {
-                    setConfirmEnd(true);
-                  }
-                }}
-                className={hasCustomBg ? "!text-white/85 hover:!bg-white/10 hover:!text-white" : ""}
-              >
-                {timer.kind === "break" ? "Skip break" : "End session"}
-              </PillButton>
+                {subheading}
+              </p>
             </div>
-          ) : (
-            <div className="h-11" />
+            <CloudMascot expression={mascotExpression} size="sm" />
+          </div>
+
+          {/* Minimal today goal + streak dashboard strip when idle */}
+          {!active && (
+            <div
+              className={cn(
+                "mt-3 flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-xs",
+                hasCustomBg
+                  ? "border-white/20 bg-black/30 text-white backdrop-blur-md"
+                  : "border-border bg-card/85 text-foreground",
+              )}
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <Target className="size-3.5 shrink-0 text-primary" />
+                <span className="truncate font-medium">
+                  Today: <strong className="tabular-nums">{todayMinutes}m</strong>
+                  {settings.dailyGoal > 0 ? (
+                    <span
+                      className={cn(
+                        "ml-0.5 tabular-nums",
+                        hasCustomBg ? "text-white/70" : "text-muted-foreground",
+                      )}
+                    >
+                      / {settings.dailyGoal}m ({goalPct}%)
+                    </span>
+                  ) : null}
+                </span>
+              </div>
+              <span
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 font-semibold",
+                  hasCustomBg ? "bg-white/15 text-white" : "bg-primary-soft text-foreground",
+                )}
+              >
+                <Flame className="size-3 text-primary" />
+                {currentStreak}d streak
+              </span>
+            </div>
           )}
-        </div>
 
-        {!active && <BottomNav />}
-      </div>
+          {/* Optional lightweight session label */}
+          <div className="mt-2.5 min-h-7">
+            {!active ? (
+              <input
+                type="text"
+                value={timer.label}
+                maxLength={60}
+                aria-label="Session focus task"
+                placeholder="Add a focus task (optional)"
+                onChange={(e) => f.setLabel(e.target.value)}
+                className={cn(
+                  "w-full border-b border-transparent bg-transparent py-1 text-sm focus:outline-hidden",
+                  hasCustomBg
+                    ? "text-white placeholder:text-white/65 focus:border-white/40"
+                    : "text-foreground placeholder:text-muted-foreground/70 focus:border-border",
+                )}
+              />
+            ) : timer.label.trim() ? (
+              <p
+                className={cn(
+                  "truncate py-1 text-sm font-medium",
+                  hasCustomBg ? "text-white/90" : "text-foreground/85",
+                )}
+              >
+                {timer.label.trim()}
+              </p>
+            ) : null}
+          </div>
 
-      <CustomSheet open={customOpen} onClose={() => setCustomOpen(false)} />
-      <AmbientSheet open={ambientOpen} onClose={() => setAmbientOpen(false)} />
-      <BackgroundSheet open={bgOpen} onClose={() => setBgOpen(false)} />
-      <Sheet
-        open={confirmEnd}
-        onClose={() => setConfirmEnd(false)}
-        ariaLabel="End session confirmation"
-      >
-        <h2 className="text-xl font-semibold">End this session?</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Your progress on this session won&apos;t be saved.
-        </p>
-        <div className="mt-6 space-y-2">
-          <PillButton
-            onClick={() => {
-              f.end();
-              setConfirmEnd(false);
-            }}
+          <div className="flex flex-1 flex-col justify-center py-4">
+            <TimerRing
+              progress={progress}
+              ringFill={hasCustomBg ? "rgba(14, 16, 22, 0.56)" : "var(--color-card)"}
+              trackStroke={hasCustomBg ? "rgba(255, 255, 255, 0.24)" : "var(--color-track)"}
+            >
+              <span className="text-[11px] font-semibold tracking-[0.18em] text-primary">
+                {timer.kind === "break" ? "BREAK" : "FOCUS SESSION"}
+              </span>
+              <span
+                className={cn(
+                  "mt-2 text-6xl font-bold tracking-tight tabular-nums",
+                  hasCustomBg && "text-white",
+                )}
+                aria-live="off"
+              >
+                {f.ready ? formatClock(f.left) : "--:--"}
+              </span>
+              <span
+                className={cn(
+                  "mt-3 max-w-[180px] truncate text-sm",
+                  hasCustomBg ? "text-white/75" : "text-muted-foreground",
+                )}
+              >
+                {timer.kind === "break" ? "Step back and rest." : "One thing at a time."}
+              </span>
+            </TimerRing>
+          </div>
+
+          {/* Quiet utility strip: ambient sound, custom background & pomodoro status */}
+          <div
+            className={cn(
+              "mb-3 flex flex-wrap items-center justify-center gap-1.5 text-xs",
+              hasCustomBg ? "text-white/80" : "text-muted-foreground",
+            )}
           >
-            End session
-          </PillButton>
-          <PillButton variant="ghost" onClick={() => setConfirmEnd(false)}>
-            Keep focusing
-          </PillButton>
+            <button
+              type="button"
+              onClick={() => setAmbientOpen(true)}
+              className={cn(
+                "press flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors",
+                hasCustomBg
+                  ? "bg-black/30 text-white backdrop-blur-md hover:bg-black/45"
+                  : "hover:bg-secondary hover:text-foreground",
+              )}
+            >
+              {settings.ambient === "off" || settings.ambientPaused ? (
+                <VolumeX className="size-3.5" strokeWidth={1.75} />
+              ) : (
+                <Volume2 className="size-3.5 text-primary" strokeWidth={1.75} />
+              )}
+              <span>
+                Sound: {ambientLabel}
+                {settings.ambient !== "off" && settings.ambientPaused ? " (Paused)" : ""}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBgOpen(true)}
+              aria-label="Customize focus background"
+              className={cn(
+                "press flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors",
+                hasCustomBg
+                  ? "bg-black/30 text-white backdrop-blur-md hover:bg-black/45"
+                  : "hover:bg-secondary hover:text-foreground",
+              )}
+            >
+              <ImageIcon
+                className={cn("size-3.5", hasCustomBg && "text-primary")}
+                strokeWidth={1.75}
+              />
+              <span>{hasCustomBg ? "Background: On" : "Background"}</span>
+            </button>
+
+            {settings.pomodoro && (
+              <span
+                className={cn(
+                  "rounded-full px-2 py-0.5",
+                  hasCustomBg ? "bg-black/25 text-white/85 backdrop-blur-md" : "",
+                )}
+              >
+                · {settings.breakMinutes}m break
+              </span>
+            )}
+          </div>
+
+          {!active && (
+            <div className="mb-4 grid grid-cols-4 gap-2" role="radiogroup" aria-label="Duration">
+              {PRESETS.map((m) => (
+                <Chip
+                  key={m}
+                  selected={timer.minutes === m}
+                  contrastOverBg={hasCustomBg}
+                  onClick={() => f.selectMinutes(m)}
+                >
+                  {m} min
+                </Chip>
+              ))}
+              <Chip
+                selected={isCustom}
+                contrastOverBg={hasCustomBg}
+                onClick={() => setCustomOpen(true)}
+              >
+                {isCustom ? `${timer.minutes} min` : "Custom"}
+              </Chip>
+            </div>
+          )}
+
+          <div className="space-y-1 pb-2">
+            {timer.status === "idle" && (
+              <PillButton
+                onClick={f.start}
+                className={hasCustomBg ? "!bg-white !text-neutral-950 hover:!bg-white/90" : ""}
+              >
+                Start Focus
+              </PillButton>
+            )}
+            {timer.status === "running" && (
+              <PillButton
+                onClick={f.pause}
+                className={hasCustomBg ? "!bg-white !text-neutral-950 hover:!bg-white/90" : ""}
+              >
+                Pause
+              </PillButton>
+            )}
+            {timer.status === "paused" && (
+              <PillButton
+                onClick={f.resume}
+                className={hasCustomBg ? "!bg-white !text-neutral-950 hover:!bg-white/90" : ""}
+              >
+                Resume
+              </PillButton>
+            )}
+            {active ? (
+              <div className="grid grid-cols-2">
+                <PillButton
+                  variant="ghost"
+                  onClick={f.reset}
+                  className={
+                    hasCustomBg ? "!text-white/85 hover:!bg-white/10 hover:!text-white" : ""
+                  }
+                >
+                  Reset
+                </PillButton>
+                <PillButton
+                  variant="ghost"
+                  onClick={() => {
+                    if (timer.kind === "break") {
+                      f.end();
+                    } else {
+                      setConfirmEnd(true);
+                    }
+                  }}
+                  className={
+                    hasCustomBg ? "!text-white/85 hover:!bg-white/10 hover:!text-white" : ""
+                  }
+                >
+                  {timer.kind === "break" ? "Skip break" : "End session"}
+                </PillButton>
+              </div>
+            ) : recentSessions.length > 0 ? (
+              <Link
+                to="/progress"
+                className={cn(
+                  "mt-2 flex items-center justify-between rounded-2xl border px-3.5 py-2.5 text-xs transition-colors",
+                  hasCustomBg
+                    ? "border-white/20 bg-black/30 text-white/85 backdrop-blur-md hover:bg-black/40"
+                    : "border-border bg-card/75 text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <span className="truncate">
+                  Recent:{" "}
+                  {recentSessions
+                    .map((s) => `${s.minutes}m${s.label ? ` · ${s.label}` : ""}`)
+                    .join("  •  ")}
+                </span>
+                <ChevronRight className="size-3.5 shrink-0" />
+              </Link>
+            ) : (
+              <div className="h-4" />
+            )}
+          </div>
+
+          {!active && <BottomNav />}
         </div>
-      </Sheet>
-    </div>
+
+        <CustomSheet open={customOpen} onClose={() => setCustomOpen(false)} />
+        <AmbientSheet open={ambientOpen} onClose={() => setAmbientOpen(false)} />
+        <BackgroundSheet open={bgOpen} onClose={() => setBgOpen(false)} />
+        <Sheet
+          open={confirmEnd}
+          onClose={() => setConfirmEnd(false)}
+          ariaLabel="End session confirmation"
+        >
+          <h2 className="text-xl font-semibold">End this session?</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Your progress on this session won&apos;t be saved.
+          </p>
+          <div className="mt-6 space-y-2">
+            <PillButton
+              onClick={() => {
+                f.end();
+                setConfirmEnd(false);
+              }}
+            >
+              End session
+            </PillButton>
+            <PillButton variant="ghost" onClick={() => setConfirmEnd(false)}>
+              Keep focusing
+            </PillButton>
+          </div>
+        </Sheet>
+      </div>
+    </SplashLaunchGate>
   );
 }
 
@@ -457,6 +571,8 @@ export function CustomSheet({ open, onClose }: { open: boolean; onClose: () => v
 
 function AmbientSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const f = useFocus();
+  const vol = clampAmbientVolume(f.settings.ambientVolume);
+
   return (
     <Sheet open={open} onClose={onClose} ariaLabel="Ambient sound">
       <div className="flex items-center justify-between gap-2">
@@ -479,8 +595,7 @@ function AmbientSheet({ open, onClose }: { open: boolean; onClose: () => void })
               key={opt.id}
               type="button"
               onClick={() => {
-                f.setSettings({ ambient: opt.id });
-                onClose();
+                f.setSettings({ ambient: opt.id, ambientPaused: false });
               }}
               className={cn(
                 "press min-h-12 rounded-2xl border px-4 text-left text-sm font-medium transition-colors",
@@ -493,6 +608,53 @@ function AmbientSheet({ open, onClose }: { open: boolean; onClose: () => void })
             </button>
           );
         })}
+      </div>
+
+      {f.settings.ambient !== "off" && (
+        <div className="mt-5 space-y-4 rounded-2xl border border-border bg-secondary/40 p-4">
+          <div>
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-muted-foreground">Sound volume</span>
+              <span className="font-semibold tabular-nums">{Math.round(vol * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              aria-label="Ambient sound volume"
+              min={0.05}
+              max={1}
+              step={0.05}
+              value={vol}
+              onChange={(e) =>
+                f.setSettings({ ambientVolume: clampAmbientVolume(Number(e.target.value)) })
+              }
+              className="mt-2 h-2 w-full cursor-pointer accent-primary"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => f.setSettings({ ambientPaused: !f.settings.ambientPaused })}
+            className="press flex min-h-10 w-full items-center justify-center gap-2 rounded-full border border-border bg-card text-xs font-semibold text-foreground"
+          >
+            {f.settings.ambientPaused ? (
+              <>
+                <Play className="size-3.5 fill-current text-primary" />
+                Resume soundscape
+              </>
+            ) : (
+              <>
+                <Pause className="size-3.5 text-primary" />
+                Pause soundscape
+              </>
+            )}
+          </button>
+        </div>
+      )}
+
+      <div className="mt-5">
+        <PillButton variant="outline" onClick={onClose}>
+          Done
+        </PillButton>
       </div>
     </Sheet>
   );
@@ -533,7 +695,7 @@ function BackgroundSheet({ open, onClose }: { open: boolean; onClose: () => void
 
 function Completed({ onImmersive }: { onImmersive: () => void }) {
   const f = useFocus();
-  const { settings, timer, gamification, notificationPrefs, notificationPermission } = f;
+  const { settings, timer, gamification, notificationPrefs, notificationPermission, sessions } = f;
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
   const hasCustomBg = Boolean(settings.customBackgroundEnabled && f.customBackgroundUrl);
@@ -543,6 +705,7 @@ function Completed({ onImmersive }: { onImmersive: () => void }) {
     !notificationPrefs.onboardingCompleted &&
     !notificationPrefs.onboardingDismissed &&
     notificationPermission === "default";
+  const celebrationCopy = pickCompletionMessage(sessions.length);
 
   return (
     <div className="screen-in relative mx-auto flex min-h-dvh w-full max-w-md flex-col">
@@ -565,20 +728,17 @@ function Completed({ onImmersive }: { onImmersive: () => void }) {
       <div className={cn("relative z-10 flex flex-1 flex-col", hasCustomBg && "text-white")}>
         <Header onImmersive={onImmersive} contrastOverBg={hasCustomBg} />
         <div className="flex flex-1 flex-col items-center justify-center text-center">
-          <div className="relative flex size-28 items-center justify-center">
-            <span className="done-pulse absolute inset-0 rounded-full bg-primary-soft" />
-            <span className="done-pop relative flex size-20 items-center justify-center rounded-full bg-primary text-primary-foreground">
-              <Check className="size-9" strokeWidth={2.5} />
-            </span>
+          <div className="relative flex size-32 items-center justify-center rounded-full bg-primary-soft/75">
+            <CloudMascot expression="celebrating" size="lg" />
           </div>
-          <h1 className="mt-8 text-[32px] font-bold tracking-tight">Session completed!</h1>
+          <h1 className="mt-6 text-[30px] font-bold tracking-tight">Session completed!</h1>
           <p
             className={cn("mt-2 max-w-xs", hasCustomBg ? "text-white/80" : "text-muted-foreground")}
           >
-            Great work. You made time for what matters.
+            {celebrationCopy}
           </p>
           <p
-            className={cn("mt-6 text-sm", hasCustomBg ? "text-white/80" : "text-muted-foreground")}
+            className={cn("mt-5 text-sm", hasCustomBg ? "text-white/80" : "text-muted-foreground")}
           >
             Focused for{" "}
             <span className={cn("font-semibold", hasCustomBg ? "text-white" : "text-foreground")}>

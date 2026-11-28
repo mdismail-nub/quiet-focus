@@ -41,8 +41,16 @@ function formatUnlockDate(ts: number): string {
 }
 
 function ProgressScreen() {
-  const { sessions, settings, gamification, analytics, syncStatus, pendingCount, pendingMinutes } =
-    useFocus();
+  const {
+    ready,
+    sessions,
+    settings,
+    gamification,
+    analytics,
+    syncStatus,
+    pendingCount,
+    pendingMinutes,
+  } = useFocus();
   const s = computeStats(sessions);
   const hasGoal = settings.dailyGoal > 0;
   const gp = goalProgress(s.todayMinutes, settings.dailyGoal);
@@ -152,33 +160,42 @@ function ProgressScreen() {
           </p>
         </div>
         <div className="mt-4 grid grid-cols-7 gap-2">
-          {streak.calendar.map((day) => (
-            <div key={day.dayKey} className="flex flex-col items-center gap-1.5">
-              <span
-                className={cn(
-                  "text-[11px] font-medium",
-                  day.isToday ? "font-semibold text-foreground" : "text-muted-foreground",
-                )}
-              >
-                {day.label}
-              </span>
-              <div
-                title={`${day.dayKey}: ${formatMinutes(day.minutes)}`}
-                className={cn(
-                  "flex size-9 items-center justify-center rounded-full border text-xs font-medium tabular-nums transition-colors",
-                  day.completed
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : day.isToday
-                      ? "border-primary bg-primary-soft text-foreground"
-                      : day.isUpcoming
-                        ? "border-dashed border-border text-muted-foreground/50"
-                        : "border-border bg-secondary/50 text-muted-foreground",
-                )}
-              >
-                {day.completed ? <Check className="size-4" strokeWidth={2.25} /> : day.dateNum}
-              </div>
-            </div>
-          ))}
+          {ready
+            ? streak.calendar.map((day) => (
+                <div key={day.dayKey} className="flex flex-col items-center gap-1.5">
+                  <span
+                    className={cn(
+                      "text-[11px] font-medium",
+                      day.isToday ? "font-semibold text-foreground" : "text-muted-foreground",
+                    )}
+                  >
+                    {day.label}
+                  </span>
+                  <div
+                    title={`${day.dayKey}: ${formatMinutes(day.minutes)}`}
+                    className={cn(
+                      "flex size-9 items-center justify-center rounded-full border text-xs font-medium tabular-nums transition-colors",
+                      day.completed
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : day.isToday
+                          ? "border-primary bg-primary-soft text-foreground"
+                          : day.isUpcoming
+                            ? "border-dashed border-border text-muted-foreground/50"
+                            : "border-border bg-secondary/50 text-muted-foreground",
+                    )}
+                  >
+                    {day.completed ? <Check className="size-4" strokeWidth={2.25} /> : day.dateNum}
+                  </div>
+                </div>
+              ))
+            : ["M", "T", "W", "T", "F", "S", "S"].map((lbl, idx) => (
+                <div key={idx} className="flex flex-col items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-muted-foreground">{lbl}</span>
+                  <div className="flex size-9 items-center justify-center rounded-full border border-border bg-secondary/50 text-xs font-medium text-muted-foreground">
+                    –
+                  </div>
+                </div>
+              ))}
         </div>
       </Card>
 

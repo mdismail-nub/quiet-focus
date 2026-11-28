@@ -18,27 +18,39 @@ import { cn } from "@/lib/utils";
 import { PWAInstallHeaderButton } from "@/components/PWAControls";
 import { AVATAR_OPTIONS, type AvatarId, type SyncStatus } from "@/lib/gamification";
 
+export function LogoMark({
+  className = "size-6",
+  contrastOverBg,
+}: {
+  className?: string;
+  contrastOverBg?: boolean | undefined;
+}) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden>
+      <circle
+        cx="12"
+        cy="12"
+        r="10"
+        fill="none"
+        stroke={contrastOverBg ? "rgba(255,255,255,0.45)" : "var(--color-muted-foreground)"}
+        strokeOpacity={contrastOverBg ? 1 : 0.3}
+        strokeWidth="2.5"
+      />
+      <path
+        d="M12 2a10 10 0 0 1 10 10"
+        fill="none"
+        stroke="var(--color-primary)"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export function Logo({ contrastOverBg }: { contrastOverBg?: boolean | undefined }) {
   return (
     <span className={cn("flex items-center gap-2", contrastOverBg && "text-white drop-shadow-xs")}>
-      <svg viewBox="0 0 24 24" className="size-6" aria-hidden>
-        <circle
-          cx="12"
-          cy="12"
-          r="10"
-          fill="none"
-          stroke={contrastOverBg ? "rgba(255,255,255,0.45)" : "var(--color-muted-foreground)"}
-          strokeOpacity={contrastOverBg ? 1 : 0.3}
-          strokeWidth="2.5"
-        />
-        <path
-          d="M12 2a10 10 0 0 1 10 10"
-          fill="none"
-          stroke="var(--color-primary)"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-        />
-      </svg>
+      <LogoMark contrastOverBg={contrastOverBg} />
       <span className="text-[15px] font-semibold tracking-tight">Focus</span>
     </span>
   );

@@ -1,7 +1,11 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Focusly</string>
-    <string name="title_activity_main">Focusly</string>
-    <string name="package_name">dev.mdismail.focusly</string>
-    <string name="custom_url_scheme">dev.mdismail.focusly</string>
+    <string name="app_name">Focus</string>
+    <string name="title_activity_main">Focus</string>
+    <string name="package_name">dev.mdismail.quietfocus</string>
+    <string name="custom_url_scheme">dev.mdismail.quietfocus</string>
+    <string name="widget_description">Track today\'s focus goal, streak, and launch sessions right from your home screen.</string>
+    <string name="widget_small_label">Focus · Compact</string>
+    <string name="widget_medium_label">Focus · Quick Start</string>
+    <string name="widget_large_label">Focus · Dashboard</string>
 </resources>

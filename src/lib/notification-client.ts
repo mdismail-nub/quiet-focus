@@ -298,6 +298,7 @@ export async function syncPushSubscriptionAndPrefs(params: {
     const perm = await refreshNativeNotificationPermission();
     await scheduleNativeDailyMotivationReminders(
       perm === "granted" ? params.preferences : { ...params.preferences, enabled: false },
+      params.activeSessionStatus,
     );
     await saveNotificationRecord({
       ...nextRecord,

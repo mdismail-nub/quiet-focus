@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from "@capacitor/cli";
 
 const config: CapacitorConfig = {
-  appId: "dev.mdismail.focusly",
-  appName: "Focusly",
+  appId: "dev.mdismail.quietfocus",
+  appName: "Focus",
   webDir: "dist/client",
   android: {
     allowMixedContent: false,
@@ -12,7 +12,7 @@ const config: CapacitorConfig = {
   plugins: {
     SplashScreen: {
       launchAutoHide: false,
-      backgroundColor: "#f5f5f5",
+      backgroundColor: "#F7F6F2",
       androidScaleType: "CENTER_CROP",
       showSpinner: false,
       splashFullScreen: false,
@@ -21,7 +21,7 @@ const config: CapacitorConfig = {
     StatusBar: {
       overlaysWebView: false,
       style: "LIGHT",
-      backgroundColor: "#f5f5f5",
+      backgroundColor: "#F7F6F2",
     },
     LocalNotifications: {
       smallIcon: "ic_stat_focus",

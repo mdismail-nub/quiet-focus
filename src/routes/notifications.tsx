@@ -3,7 +3,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   Bell,
   BellOff,
+  BatteryCharging,
   Clock,
+  ExternalLink,
   Globe,
   Plus,
   Send,
@@ -13,6 +15,12 @@ import {
   WifiOff,
 } from "lucide-react";
 import { useFocus } from "@/lib/focus-store";
+import {
+  getNativeBatteryOptimizationStatus,
+  isCapacitorAndroid,
+  openNativeBatteryOptimizationSettings,
+  openNativeNotificationSettings,
+} from "@/lib/capacitor-native";
 import {
   COMMON_TIMEZONES,
   SUGGESTED_REMINDER_TIMES,
@@ -152,13 +160,7 @@ export function NotificationsScreen() {
   const perm = f.notificationPermission;
   const badge = permissionBadgeInfo(perm);
 
-  const [browserOnline, setBrowserOnline] = useState(() =>
-    typeof window !== "undefined" &&
-    typeof navigator !== "undefined" &&
-    typeof navigator.onLine === "boolean"
-      ? navigator.onLine
-      : true,
-  );
+  const [browserOnline, setBrowserOnline] = useState(true);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [enabling, setEnabling] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
@@ -167,8 +169,12 @@ export function NotificationsScreen() {
   const [previewCategory, setPreviewCategory] = useState<NotificationCategory>("focus");
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
+  const [ignoringBatteryOpt, setIgnoringBatteryOpt] = useState(true);
+  const [deviceTz, setDeviceTz] = useState(p.timezone);
+  const isAndroidNative = f.ready && isCapacitorAndroid();
 
   useEffect(() => {
+    setDeviceTz(detectDeviceTimezone());
     const syncOnline = () => setBrowserOnline(navigator.onLine !== false);
     syncOnline();
     window.addEventListener("online", syncOnline);
@@ -179,8 +185,26 @@ export function NotificationsScreen() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!isAndroidNative) return;
+    let active = true;
+    const refreshBattery = () => {
+      void getNativeBatteryOptimizationStatus().then((ok) => {
+        if (active) setIgnoringBatteryOpt(ok);
+      });
+    };
+    refreshBattery();
+    const onVis = () => {
+      if (document.visibilityState === "visible") refreshBattery();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [isAndroidNative]);
+
   const isOffline = !browserOnline || !f.serverOnline;
-  const deviceTz = detectDeviceTimezone();
   const timezoneChoices = COMMON_TIMEZONES.includes(p.timezone)
     ? COMMON_TIMEZONES
     : [p.timezone, ...COMMON_TIMEZONES];
@@ -370,12 +394,44 @@ export function NotificationsScreen() {
         )}
 
         {perm === "denied" && (
-          <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-border bg-secondary/60 p-3 text-xs text-muted-foreground">
-            <BellOff className="mt-0.5 size-4 shrink-0 text-coral" />
-            <span>
-              To turn notifications back on, open your browser&apos;s site permissions for this
-              page, switch Notifications to Allow, and reload.
-            </span>
+          <div className="mt-4 space-y-2.5 rounded-2xl border border-border bg-secondary/60 p-3 text-xs text-muted-foreground">
+            <div className="flex items-start gap-2.5">
+              <BellOff className="mt-0.5 size-4 shrink-0 text-coral" />
+              <span>
+                {isAndroidNative
+                  ? "Notifications are blocked in Android Settings. Open app notification settings to turn alerts back on."
+                  : "To turn notifications back on, open your browser's site permissions for this page, switch Notifications to Allow, and reload."}
+              </span>
+            </div>
+            {isAndroidNative && (
+              <button
+                type="button"
+                onClick={() => void openNativeNotificationSettings()}
+                className="press flex min-h-10 w-full items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground"
+              >
+                <ExternalLink className="size-3.5 text-primary" />
+                Open Android notification settings
+              </button>
+            )}
+          </div>
+        )}
+
+        {isAndroidNative && !ignoringBatteryOpt && (
+          <div className="mt-3 space-y-2 rounded-2xl border border-primary/30 bg-primary-soft p-3 text-xs">
+            <div className="flex items-start gap-2.5">
+              <BatteryCharging className="mt-0.5 size-4 shrink-0 text-primary" />
+              <span>
+                Battery optimization is active. For ultra-reliable background timers on Android,
+                allow unrestricted battery usage for Focus.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void openNativeBatteryOptimizationSettings()}
+              className="press flex min-h-9 w-full items-center justify-center gap-1.5 rounded-full bg-card px-3 text-xs font-semibold text-foreground"
+            >
+              Allow unrestricted background timer
+            </button>
           </div>
         )}
 

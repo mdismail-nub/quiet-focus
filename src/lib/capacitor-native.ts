@@ -1,4 +1,4 @@
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { App, type BackButtonListenerEvent } from "@capacitor/app";
 import { Haptics, ImpactStyle, NotificationType } from "@capacitor/haptics";
 import {
@@ -18,6 +18,78 @@ import {
   type NotificationPermissionState,
   type NotificationPreferences,
 } from "./notifications-core";
+import type { WidgetStyle } from "./widgets";
+
+export interface NativeBackgroundCompletion {
+  sessionId: string;
+  kind: "focus" | "break";
+  minutes: number;
+  label: string;
+  startedAt: number;
+  endedAt: number;
+}
+
+export interface NativeTimerStateSnapshot {
+  status: "idle" | "running" | "paused" | "completed";
+  kind: "focus" | "break";
+  sessionId: string;
+  label: string;
+  minutes: number;
+  focusMinutes: number;
+  startedAt: number;
+  endAt: number;
+  leftMs: number;
+  scheduleVersion: number;
+  updatedAt: number;
+  backgroundCompleted?: NativeBackgroundCompletion | null;
+}
+
+interface FocusNativePluginInterface {
+  startTimerService(opts: {
+    kind: "focus" | "break";
+    sessionId: string;
+    label: string;
+    minutes: number;
+    focusMinutes: number;
+    startedAt: number;
+    endAt: number;
+    leftMs: number;
+    scheduleVersion: number;
+  }): Promise<void>;
+  pauseTimerService(opts: { leftMs: number; scheduleVersion: number }): Promise<void>;
+  resumeTimerService(opts: {
+    endAt: number;
+    leftMs: number;
+    scheduleVersion: number;
+  }): Promise<void>;
+  stopTimerService(opts: {
+    focusMinutes: number;
+    status: "idle" | "completed";
+    label: string;
+  }): Promise<void>;
+  getNativeTimerState(): Promise<NativeTimerStateSnapshot>;
+  clearNativeCompletedSession(): Promise<void>;
+  markCompletionNotified(opts: { sessionId: string }): Promise<void>;
+  syncWidgetData(opts: {
+    todayMinutes: number;
+    dailyGoal: number;
+    currentStreak: number;
+    longestStreak: number;
+    widgetStyle: WidgetStyle;
+    sound: boolean;
+    sessionCompletion: boolean;
+    breakReminders: boolean;
+  }): Promise<void>;
+  requestPinWidget(opts: {
+    size: "small" | "medium" | "large";
+  }): Promise<{ supported: boolean; requested: boolean }>;
+  setKeepAwake(opts: { enabled: boolean }): Promise<void>;
+  openAppNotificationSettings(): Promise<void>;
+  isIgnoringBatteryOptimizations(): Promise<{ ignoring: boolean }>;
+  requestIgnoreBatteryOptimizations(): Promise<void>;
+}
+
+const FocusNative = registerPlugin<FocusNativePluginInterface>("FocusNative");
 
 const FOCUS_ACTIVE_NOTIF_ID = 1001;
 const FOCUS_SCHEDULED_END_ID = 1002;
@@ -25,12 +97,12 @@ const FOCUS_MOTIVATION_BASE_ID = 2000;
 const FOCUS_MOTIVATION_MAX_SLOTS = 28;
 const FOCUS_TEST_NOTIF_ID = 9001;
 
-const CHANNEL_SESSIONS = "focusly_sessions";
-const CHANNEL_BREAKS = "focusly_breaks";
-const CHANNEL_MOTIVATION = "focusly_motivation";
-const ACTION_TYPE_SESSION_ACTIVE = "focusly_session_active";
-const ACTION_TYPE_SESSION_COMPLETE = "focusly_session_complete";
-const ACTION_TYPE_MOTIVATION = "focusly_motivation";
+const CHANNEL_SESSIONS = "quiet_focus_sessions";
+const CHANNEL_BREAKS = "quiet_focus_breaks";
+const CHANNEL_MOTIVATION = "quiet_focus_motivation";
+const ACTION_TYPE_SESSION_ACTIVE = "quiet_focus_session_active";
+const ACTION_TYPE_SESSION_COMPLETE = "quiet_focus_session_complete";
+const ACTION_TYPE_MOTIVATION = "quiet_focus_motivation";
 
 let cachedNativePermission: NotificationPermissionState = "default";
 let channelsInitialized = false;
@@ -301,6 +373,7 @@ export async function closeNativeNotificationsByTag(tag: string): Promise<void> 
 
 export async function scheduleNativeDailyMotivationReminders(
   prefs: NotificationPreferences,
+  activeSessionStatus: "idle" | "running" | "paused" = "idle",
 ): Promise<void> {
   if (!isCapacitorNative()) return;
 
@@ -313,7 +386,7 @@ export async function scheduleNativeDailyMotivationReminders(
     // Ignore missing IDs
   }
 
-  if (!prefs.enabled || !prefs.dailyMotivation) return;
+  if (!prefs.enabled || !prefs.dailyMotivation || activeSessionStatus === "running") return;
   const perm = await refreshNativeNotificationPermission();
   if (perm !== "granted") return;
 
@@ -338,7 +411,10 @@ export async function scheduleNativeDailyMotivationReminders(
 
     for (const slot of slots) {
       if (slotIndex >= FOCUS_MOTIVATION_MAX_SLOTS) break;
-      if (prefs.quietHoursEnabled && isWithinQuietHours(slot.time, prefs.quietStart, prefs.quietEnd)) {
+      if (
+        prefs.quietHoursEnabled &&
+        isWithinQuietHours(slot.time, prefs.quietStart, prefs.quietEnd)
+      ) {
         continue;
       }
       const [hStr, mStr] = slot.time.split(":");
@@ -362,11 +438,7 @@ export async function scheduleNativeDailyMotivationReminders(
         sound: prefs.sound,
       });
       scheduled.push(
-        toLocalNotificationSchema(
-          FOCUS_MOTIVATION_BASE_ID + slotIndex,
-          payload,
-          target.getTime(),
-        ),
+        toLocalNotificationSchema(FOCUS_MOTIVATION_BASE_ID + slotIndex, payload, target.getTime()),
       );
       slotIndex++;
     }
@@ -432,7 +504,10 @@ export async function syncNativeStatusBar(options: {
   }
 }
 
-export async function setNativeImmersiveStatusBar(immersive: boolean, dark: boolean): Promise<void> {
+export async function setNativeImmersiveStatusBar(
+  immersive: boolean,
+  dark: boolean,
+): Promise<void> {
   if (!isCapacitorNative()) return;
   try {
     if (immersive) {
@@ -550,6 +625,156 @@ export async function minimizeNativeApp(): Promise<void> {
   if (!isCapacitorNative()) return;
   try {
     await App.minimizeApp();
+  } catch {
+    // Ignore
+  }
+}
+
+export async function startNativeTimerService(opts: {
+  kind: "focus" | "break";
+  sessionId: string;
+  label: string;
+  minutes: number;
+  focusMinutes: number;
+  startedAt: number;
+  endAt: number;
+  leftMs: number;
+  scheduleVersion: number;
+}): Promise<void> {
+  if (!isCapacitorAndroid()) return;
+  try {
+    await FocusNative.startTimerService(opts);
+  } catch {
+    // Ignore on unsupported runtimes
+  }
+}
+
+export async function pauseNativeTimerService(opts: {
+  leftMs: number;
+  scheduleVersion: number;
+}): Promise<void> {
+  if (!isCapacitorAndroid()) return;
+  try {
+    await FocusNative.pauseTimerService(opts);
+  } catch {
+    // Ignore
+  }
+}
+
+export async function resumeNativeTimerService(opts: {
+  endAt: number;
+  leftMs: number;
+  scheduleVersion: number;
+}): Promise<void> {
+  if (!isCapacitorAndroid()) return;
+  try {
+    await FocusNative.resumeTimerService(opts);
+  } catch {
+    // Ignore
+  }
+}
+
+export async function stopNativeTimerService(opts: {
+  focusMinutes: number;
+  status: "idle" | "completed";
+  label: string;
+}): Promise<void> {
+  if (!isCapacitorAndroid()) return;
+  try {
+    await FocusNative.stopTimerService(opts);
+  } catch {
+    // Ignore
+  }
+}
+
+export async function getNativeTimerState(): Promise<NativeTimerStateSnapshot | null> {
+  if (!isCapacitorAndroid()) return null;
+  try {
+    return await FocusNative.getNativeTimerState();
+  } catch {
+    return null;
+  }
+}
+
+export async function clearNativeCompletedSession(): Promise<void> {
+  if (!isCapacitorAndroid()) return;
+  try {
+    await FocusNative.clearNativeCompletedSession();
+  } catch {
+    // Ignore
+  }
+}
+
+export async function markNativeCompletionNotified(sessionId: string): Promise<void> {
+  if (!isCapacitorAndroid() || !sessionId) return;
+  try {
+    await FocusNative.markCompletionNotified({ sessionId });
+  } catch {
+    // Ignore
+  }
+}
+
+export async function syncNativeWidgetData(opts: {
+  todayMinutes: number;
+  dailyGoal: number;
+  currentStreak: number;
+  longestStreak: number;
+  widgetStyle: WidgetStyle;
+  sound: boolean;
+  sessionCompletion: boolean;
+  breakReminders: boolean;
+}): Promise<void> {
+  if (!isCapacitorAndroid()) return;
+  try {
+    await FocusNative.syncWidgetData(opts);
+  } catch {
+    // Ignore
+  }
+}
+
+export async function requestPinNativeWidget(
+  size: "small" | "medium" | "large",
+): Promise<{ supported: boolean; requested: boolean }> {
+  if (!isCapacitorAndroid()) return { supported: false, requested: false };
+  try {
+    return await FocusNative.requestPinWidget({ size });
+  } catch {
+    return { supported: false, requested: false };
+  }
+}
+
+export async function setNativeKeepAwake(enabled: boolean): Promise<void> {
+  if (!isCapacitorAndroid()) return;
+  try {
+    await FocusNative.setKeepAwake({ enabled });
+  } catch {
+    // Ignore
+  }
+}
+
+export async function openNativeNotificationSettings(): Promise<void> {
+  if (!isCapacitorAndroid()) return;
+  try {
+    await FocusNative.openAppNotificationSettings();
+  } catch {
+    // Ignore
+  }
+}
+
+export async function getNativeBatteryOptimizationStatus(): Promise<boolean> {
+  if (!isCapacitorAndroid()) return true;
+  try {
+    const res = await FocusNative.isIgnoringBatteryOptimizations();
+    return Boolean(res.ignoring);
+  } catch {
+    return true;
+  }
+}
+
+export async function openNativeBatteryOptimizationSettings(): Promise<void> {
+  if (!isCapacitorAndroid()) return;
+  try {
+    await FocusNative.requestIgnoreBatteryOptimizations();
   } catch {
     // Ignore
   }

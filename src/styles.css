@@ -80,30 +80,30 @@
 
 :root {
   --radius: 1.25rem;
-  --background: oklch(0.97 0 0);
+  --background: oklch(0.971 0.006 90);
   --foreground: oklch(0.21 0.006 286);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.21 0.006 286);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.21 0.006 286);
-  --primary: oklch(0.74 0.17 50);
+  --primary: oklch(0.745 0.165 48);
   --primary-foreground: oklch(1 0 0);
-  --primary-soft: oklch(0.74 0.17 50 / 12%);
+  --primary-soft: oklch(0.745 0.165 48 / 12%);
   --coral: oklch(0.69 0.17 5);
   --ink: oklch(0.21 0.006 286);
   --ink-foreground: oklch(0.99 0 0);
-  --track: oklch(0.93 0 0);
-  --secondary: oklch(0.95 0 0);
+  --track: oklch(0.92 0.006 90);
+  --secondary: oklch(0.945 0.006 90);
   --secondary-foreground: oklch(0.21 0.006 286);
-  --muted: oklch(0.95 0 0);
-  --muted-foreground: oklch(0.66 0 0);
-  --accent: oklch(0.95 0 0);
+  --muted: oklch(0.945 0.006 90);
+  --muted-foreground: oklch(0.56 0 0);
+  --accent: oklch(0.945 0.006 90);
   --accent-foreground: oklch(0.21 0.006 286);
   --destructive: oklch(0.69 0.17 5);
   --destructive-foreground: oklch(1 0 0);
-  --border: oklch(0.92 0 0);
-  --input: oklch(0.92 0 0);
-  --ring: oklch(0.74 0.17 50);
+  --border: oklch(0.91 0.006 90);
+  --input: oklch(0.91 0.006 90);
+  --ring: oklch(0.745 0.165 48);
 }
 
 .dark {
@@ -151,6 +151,30 @@
 }
 @utility flame-pulse {
   animation: flame-pulse 2.4s ease-in-out infinite;
+}
+@utility cloud-float {
+  animation: cloud-float 4.2s ease-in-out infinite;
+}
+@utility cloud-bounce {
+  animation: cloud-bounce 2.2s ease-in-out infinite;
+}
+@keyframes cloud-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+@keyframes cloud-bounce {
+  0%,
+  100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-6px) scale(1.03);
+  }
 }
 @keyframes flame-pulse {
   0%,
@@ -271,7 +295,9 @@
   .screen-in,
   .landscape-in,
   .done-pop,
-  .done-pulse {
+  .done-pulse,
+  .cloud-float,
+  .cloud-bounce {
     animation: none;
   }
   .motion-safe-transition {

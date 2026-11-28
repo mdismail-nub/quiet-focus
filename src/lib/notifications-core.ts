@@ -269,14 +269,16 @@ export const MOTIVATION_MESSAGES: MotivationMessage[] = [
   },
 ];
 
+export const DEFAULT_TIMEZONE = "Asia/Dhaka";
+
 export function detectDeviceTimezone(): string {
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     if (tz && isValidTimezone(tz)) return tz;
   } catch {
-    // Fallback to UTC
+    // Fallback to DEFAULT_TIMEZONE
   }
-  return "UTC";
+  return DEFAULT_TIMEZONE;
 }
 
 export function isValidTimezone(tz: string): boolean {
@@ -314,7 +316,7 @@ export function defaultNotificationPreferences(timezone?: string): NotificationP
     quietEnd: "07:00",
     activeWeekdays: [0, 1, 2, 3, 4, 5, 6],
     sound: true,
-    timezone: timezone && isValidTimezone(timezone) ? timezone : detectDeviceTimezone(),
+    timezone: timezone && isValidTimezone(timezone) ? timezone : DEFAULT_TIMEZONE,
     onboardingCompleted: false,
     onboardingDismissed: false,
     recentMessageIds: [],

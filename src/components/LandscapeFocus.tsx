@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { useFocus } from "@/lib/focus-store";
 import { formatClock } from "@/lib/stats";
-import type { Ambient } from "@/lib/ambient";
+import { AMBIENT_OPTIONS, clampAmbientVolume } from "@/lib/ambient-controls";
 import { clampBackgroundDim } from "@/lib/custom-background-db";
 import {
   isFullscreenActive,
@@ -22,18 +22,11 @@ import {
   onFullscreenChange,
   toggleFullscreen,
 } from "@/lib/fullscreen";
+import { CloudMascot } from "@/components/CloudMascot";
 import { CustomBackgroundControls } from "@/components/CustomBackgroundControls";
 import { cn } from "@/lib/utils";
 
 const PRESETS = [25, 50, 90];
-
-const AMBIENT_OPTIONS: { id: Ambient; label: string }[] = [
-  { id: "off", label: "Off" },
-  { id: "rain", label: "Rain" },
-  { id: "ocean", label: "Ocean" },
-  { id: "fire", label: "Fireplace" },
-  { id: "white", label: "White noise" },
-];
 
 export function LandscapeFocus({ onExit }: { onExit: () => void }) {
   const f = useFocus();
@@ -118,6 +111,7 @@ export function LandscapeFocus({ onExit }: { onExit: () => void }) {
         : `${timer.minutes} min`;
 
   const ambientLabel = AMBIENT_OPTIONS.find((a) => a.id === settings.ambient)?.label ?? "Off";
+  const ambientVol = clampAmbientVolume(settings.ambientVolume);
 
   return (
     <div
@@ -154,6 +148,21 @@ export function LandscapeFocus({ onExit }: { onExit: () => void }) {
         )}
       >
         <div className="flex min-w-0 items-center gap-2 text-xs sm:text-sm">
+          <CloudMascot
+            expression={
+              timer.status === "completed"
+                ? "celebrating"
+                : timer.status === "paused"
+                  ? "sleeping"
+                  : isRunning
+                    ? timer.kind === "break"
+                      ? "happy"
+                      : "focused"
+                    : "happy"
+            }
+            size="xs"
+            animated={false}
+          />
           <span className="truncate font-medium text-[var(--lf-fg)]">{taskText}</span>
           <span aria-hidden="true" className="text-[var(--lf-muted)]">
             ·
@@ -468,8 +477,7 @@ export function LandscapeFocus({ onExit }: { onExit: () => void }) {
                     key={opt.id}
                     type="button"
                     onClick={() => {
-                      f.setSettings({ ambient: opt.id });
-                      setAmbientOpen(false);
+                      f.setSettings({ ambient: opt.id, ambientPaused: false });
                     }}
                     className={cn(
                       "press min-h-11 rounded-2xl px-4 text-left text-sm font-medium transition-colors",
@@ -483,6 +491,47 @@ export function LandscapeFocus({ onExit }: { onExit: () => void }) {
                 );
               })}
             </div>
+            {settings.ambient !== "off" && (
+              <div className="mt-4 space-y-3 rounded-2xl border border-[var(--lf-border)] bg-[var(--lf-surface)] p-3.5">
+                <div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[var(--lf-muted)]">Volume</span>
+                    <span className="font-semibold tabular-nums">
+                      {Math.round(ambientVol * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Ambient sound volume"
+                    min={0.05}
+                    max={1}
+                    step={0.05}
+                    value={ambientVol}
+                    onChange={(e) =>
+                      f.setSettings({ ambientVolume: clampAmbientVolume(Number(e.target.value)) })
+                    }
+                    className="mt-1.5 h-2 w-full cursor-pointer accent-primary"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => f.setSettings({ ambientPaused: !settings.ambientPaused })}
+                  className="press flex min-h-9 w-full items-center justify-center gap-1.5 rounded-full bg-[var(--lf-pill-bg)] text-xs font-semibold text-[var(--lf-pill-fg)]"
+                >
+                  {settings.ambientPaused ? (
+                    <>
+                      <Play className="size-3.5 fill-current" />
+                      Resume soundscape
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="size-3.5" />
+                      Pause soundscape
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
