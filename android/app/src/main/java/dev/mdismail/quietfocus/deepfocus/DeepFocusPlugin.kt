@@ -39,6 +39,7 @@ class DeepFocusPlugin : Plugin() {
             }
             plugin.bridge?.executeOnMainThread {
                 plugin.notifyListeners("deepFocusAttemptBlocked", payload)
+                plugin.notifyListeners("deepFocusBlockingTriggered", payload)
             }
             plugin.notifyStatusChanged(context)
         }
@@ -67,26 +68,54 @@ class DeepFocusPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun isNativeAndroid(call: PluginCall) {
+        call.resolve(
+            JSObject().apply {
+                put("isNative", true)
+                put("platform", "android")
+                put("packageName", context.packageName)
+                put("sdkInt", Build.VERSION.SDK_INT)
+                put("androidVersionName", Build.VERSION.RELEASE ?: "")
+                put("manufacturer", Build.MANUFACTURER ?: "")
+                put("canPinWidgets", DeepFocusManager.canPinAppWidgets(context))
+                put("exactAlarmGranted", DeepFocusManager.canScheduleExactAlarms(context))
+                put("pluginReady", true)
+            }
+        )
+    }
+
+    @PluginMethod
     fun getInstalledApps(call: PluginCall) {
         val includeIcons = call.getBoolean("includeIcons", true) ?: true
         val ctx = context.applicationContext
         executor.execute {
-            val apps = InstalledAppsRepository.getEligibleInstalledApps(ctx, includeIcons)
-            val arr = JSArray()
-            apps.forEach { arr.put(it.toJSObject()) }
-            val result = JSObject().apply {
-                put("apps", arr)
+            try {
+                val query = InstalledAppsRepository.queryEligibleInstalledApps(ctx, includeIcons)
+                val arr = JSArray()
+                query.apps.forEach { arr.put(it.toJSObject()) }
+                val result = JSObject().apply {
+                    put("apps", arr)
+                    put("available", query.available)
+                    put("count", query.apps.size)
+                    put("error", query.error ?: "")
+                }
+                call.resolve(result)
+            } catch (ex: Exception) {
+                call.reject("Unable to inspect installed apps: ${ex.message ?: "unknown error"}")
             }
-            call.resolve(result)
         }
     }
 
     @PluginMethod
     fun getSelectedApps(call: PluginCall) {
-        val packages = DeepFocusPreferences.getSelectedPackages(context)
+        val raw = DeepFocusPreferences.getSelectedPackages(context)
+        val filtered = InstalledAppsRepository.filterStillInstalledPackages(context, raw)
+        if (filtered.size != raw.size && DeepFocusManager.getPermissionSnapshot(context).appVisibilityReady) {
+            DeepFocusPreferences.saveSelectedPackages(context, filtered)
+        }
         call.resolve(
             JSObject().apply {
-                put("packages", JSArray(packages))
+                put("packages", JSArray(filtered))
             }
         )
     }
@@ -102,7 +131,14 @@ class DeepFocusPlugin : Plugin() {
                 return
             }
         }
-        DeepFocusPreferences.saveSelectedPackages(context, packages)
+        val filtered = if (packages.isEmpty()) {
+            emptyList()
+        } else if (DeepFocusManager.getPermissionSnapshot(context).appVisibilityReady) {
+            InstalledAppsRepository.filterStillInstalledPackages(context, packages)
+        } else {
+            packages
+        }
+        DeepFocusPreferences.saveSelectedPackages(context, filtered)
         notifyStatusChanged(context)
         call.resolve(
             JSObject().apply {
@@ -207,12 +243,47 @@ class DeepFocusPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun openAccessibilitySettings(call: PluginCall) {
+        launchAccessibilitySettings()
+        call.resolve()
+    }
+
+    @PluginMethod
     fun requestAccessibilityPermission(call: PluginCall) {
+        launchAccessibilitySettings()
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun openAppDetailsSettings(call: PluginCall) {
+        openAppDetailsSettings(context)
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun openExactAlarmSettings(call: PluginCall) {
+        val ctx = context
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                    data = Uri.parse("package:${ctx.packageName}")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                ctx.startActivity(intent)
+            } catch (_: Exception) {
+                openAppDetailsSettings(ctx)
+            }
+        } else {
+            openAppDetailsSettings(ctx)
+        }
+        call.resolve()
+    }
+
+    private fun launchAccessibilitySettings() {
         val ctx = context
         try {
             val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                // Android system highlight hint for this app's AccessibilityService on supported OEMs
                 val cn = ComponentName(ctx, AppBlockingAccessibilityService::class.java).flattenToString()
                 putExtra(":settings:fragment_args_key", cn)
                 val bundle = Bundle().apply {
@@ -224,12 +295,21 @@ class DeepFocusPlugin : Plugin() {
         } catch (_: Exception) {
             openAppDetailsSettings(ctx)
         }
-        call.resolve()
+    }
+
+    @PluginMethod
+    fun checkPermissions(call: PluginCall) {
+        call.resolve(DeepFocusManager.getPermissionSnapshot(context).toJSObject())
     }
 
     @PluginMethod
     fun checkDeepFocusPermissions(call: PluginCall) {
         call.resolve(DeepFocusManager.getPermissionSnapshot(context).toJSObject())
+    }
+
+    @PluginMethod
+    fun startBlocking(call: PluginCall) {
+        startDeepFocus(call)
     }
 
     @PluginMethod
@@ -264,10 +344,20 @@ class DeepFocusPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun pauseBlocking(call: PluginCall) {
+        pauseDeepFocus(call)
+    }
+
+    @PluginMethod
     fun pauseDeepFocus(call: PluginCall) {
         val leftMs = call.getDouble("leftMs")?.toLong() ?: FocusNativeState.getLeftMs(context)
         DeepFocusManager.onTimerPaused(context, leftMs)
         call.resolve(DeepFocusManager.buildStatusJSObject(context))
+    }
+
+    @PluginMethod
+    fun resumeBlocking(call: PluginCall) {
+        resumeDeepFocus(call)
     }
 
     @PluginMethod
@@ -276,6 +366,11 @@ class DeepFocusPlugin : Plugin() {
         val endAt = call.getDouble("endAt")?.toLong() ?: (System.currentTimeMillis() + leftMs)
         DeepFocusManager.onTimerResumed(context, endAt, leftMs)
         call.resolve(DeepFocusManager.buildStatusJSObject(context))
+    }
+
+    @PluginMethod
+    fun stopBlocking(call: PluginCall) {
+        stopDeepFocus(call)
     }
 
     @PluginMethod
@@ -291,6 +386,11 @@ class DeepFocusPlugin : Plugin() {
     fun emergencyExitDeepFocus(call: PluginCall) {
         DeepFocusManager.triggerEmergencyExit(context)
         call.resolve(DeepFocusManager.buildStatusJSObject(context))
+    }
+
+    @PluginMethod
+    fun getBlockingStatus(call: PluginCall) {
+        getDeepFocusStatus(call)
     }
 
     @PluginMethod

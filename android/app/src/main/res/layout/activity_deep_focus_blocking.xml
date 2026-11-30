@@ -1,252 +1,285 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/df_root_scroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#111216"
     android:fillViewport="true">
 
-    <LinearLayout
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_horizontal"
-        android:orientation="vertical"
-        android:paddingStart="24dp"
-        android:paddingTop="36dp"
-        android:paddingEnd="24dp"
-        android:paddingBottom="32dp">
-
-        <TextView
-            android:id="@+id/df_policy_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_deep_focus_badge"
-            android:paddingStart="14dp"
-            android:paddingTop="6dp"
-            android:paddingEnd="14dp"
-            android:paddingBottom="6dp"
-            android:text="DEEP FOCUS ACTIVE"
-            android:textColor="#FF8A3D"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/df_headline"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:gravity="center"
-            android:text="Stay with your focus."
-            android:textColor="#F4F4F5"
-            android:textSize="28sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/df_subtitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center"
-            android:text="This app is temporarily blocked."
-            android:textColor="#A1A1AA"
-            android:textSize="15sp" />
-
-        <FrameLayout
-            android:layout_width="232dp"
-            android:layout_height="232dp"
-            android:layout_marginTop="28dp">
-
-            <dev.mdismail.quietfocus.deepfocus.FocusBlockingRingView
-                android:id="@+id/df_progress_ring"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:padding="20dp">
-
-                <TextView
-                    android:id="@+id/df_task_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:gravity="center"
-                    android:maxLines="2"
-                    android:text="Focus session"
-                    android:textColor="#FF8A3D"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/df_countdown_text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:text="25:00"
-                    android:textColor="#FFFFFF"
-                    android:textSize="48sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/df_blocked_app_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:ellipsize="end"
-                    android:gravity="center"
-                    android:maxLines="1"
-                    android:text="App paused"
-                    android:textColor="#9CA3AF"
-                    android:textSize="13sp" />
-            </LinearLayout>
-        </FrameLayout>
+        android:layout_height="wrap_content">
 
         <LinearLayout
+            android:id="@+id/df_content_container"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:background="@drawable/bg_deep_focus_card"
+            android:layout_gravity="center_horizontal"
+            android:gravity="center_horizontal"
             android:orientation="vertical"
-            android:padding="18dp">
+            android:paddingStart="24dp"
+            android:paddingTop="32dp"
+            android:paddingEnd="24dp"
+            android:paddingBottom="28dp">
 
             <TextView
-                android:id="@+id/df_motivation_text"
-                android:layout_width="match_parent"
+                android:id="@+id/df_policy_badge"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:gravity="center"
-                android:lineSpacingExtra="4dp"
-                android:text="One uninterrupted block builds real momentum."
-                android:textColor="#E4E4E7"
-                android:textSize="14sp" />
+                android:background="@drawable/bg_deep_focus_badge"
+                android:paddingStart="14dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="6dp"
+                android:text="DEEP FOCUS ACTIVE"
+                android:textColor="#FF8A3D"
+                android:textSize="11sp"
+                android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/df_attempts_text"
-                android:layout_width="match_parent"
+                android:id="@+id/df_headline"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:gravity="center"
+                android:text="Stay with your focus."
+                android:textColor="#F4F4F5"
+                android:textSize="26sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/df_subtitle"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:gravity="center"
-                android:text="1 distraction stayed blocked this session"
-                android:textColor="#9CA3AF"
-                android:textSize="12sp" />
-        </LinearLayout>
+                android:text="This app is temporarily blocked."
+                android:textColor="#A1A1AA"
+                android:textSize="15sp" />
 
-        <Space
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:minHeight="24dp" />
+            <FrameLayout
+                android:layout_width="228dp"
+                android:layout_height="228dp"
+                android:layout_marginTop="24dp">
 
-        <Button
-            android:id="@+id/df_return_button"
-            android:layout_width="match_parent"
-            android:layout_height="54dp"
-            android:background="@drawable/bg_deep_focus_btn_primary"
-            android:stateListAnimator="@null"
-            android:text="Return to Focus"
-            android:textAllCaps="false"
-            android:textColor="#111216"
-            android:textSize="16sp"
-            android:textStyle="bold" />
+                <dev.mdismail.quietfocus.deepfocus.FocusBlockingRingView
+                    android:id="@+id/df_progress_ring"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
 
-        <Button
-            android:id="@+id/df_secondary_button"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/bg_deep_focus_btn_ghost"
-            android:stateListAnimator="@null"
-            android:text="Adjust session in Focus"
-            android:textAllCaps="false"
-            android:textColor="#D4D4D8"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="20dp">
 
-        <!-- Strict Mode safe emergency recovery panel (hidden until requested) -->
-        <LinearLayout
-            android:id="@+id/df_emergency_panel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:background="@drawable/bg_deep_focus_card"
-            android:orientation="vertical"
-            android:padding="16dp"
-            android:visibility="gone">
+                    <TextView
+                        android:id="@+id/df_task_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:text="Focus session"
+                        android:textColor="#FF8A3D"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
 
-            <TextView
+                    <TextView
+                        android:id="@+id/df_countdown_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="25:00"
+                        android:textColor="#FFFFFF"
+                        android:textSize="44sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/df_blocked_app_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:text="App paused"
+                        android:textColor="#9CA3AF"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </FrameLayout>
+
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Strict Mode Emergency Recovery"
-                android:textColor="#F4F4F5"
+                android:layout_marginTop="22dp"
+                android:background="@drawable/bg_deep_focus_card"
+                android:orientation="vertical"
+                android:padding="18dp">
+
+                <TextView
+                    android:id="@+id/df_motivation_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:lineSpacingExtra="4dp"
+                    android:text="One uninterrupted block builds real momentum."
+                    android:textColor="#E4E4E7"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/df_attempts_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:text="1 distraction stayed blocked this session"
+                    android:textColor="#9CA3AF"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <Space
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:minHeight="24dp" />
+
+            <Button
+                android:id="@+id/df_return_button"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:paddingStart="18dp"
+                android:paddingTop="12dp"
+                android:paddingEnd="18dp"
+                android:paddingBottom="12dp"
+                android:background="@drawable/bg_deep_focus_btn_primary"
+                android:stateListAnimator="@null"
+                android:text="Return to Focus"
+                android:textAllCaps="false"
+                android:textColor="#111216"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/df_secondary_button"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:minHeight="48dp"
+                android:paddingStart="16dp"
+                android:paddingTop="11dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="11dp"
+                android:background="@drawable/bg_deep_focus_btn_ghost"
+                android:stateListAnimator="@null"
+                android:text="Adjust session in Focus"
+                android:textAllCaps="false"
+                android:textColor="#D4D4D8"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Phone calls, Emergency Dialer, and Android Settings always stay accessible. If you truly need to end this Strict session now, press and hold below for 5 seconds."
-                android:textColor="#A1A1AA"
-                android:textSize="12sp" />
-
-            <ProgressBar
-                android:id="@+id/df_emergency_hold_progress"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="6dp"
-                android:layout_marginTop="12dp"
-                android:max="100"
-                android:progress="0"
-                android:progressTint="#FF8A3D" />
-
-            <Button
-                android:id="@+id/df_emergency_hold_button"
-                android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/bg_deep_focus_btn_ghost"
-                android:stateListAnimator="@null"
-                android:text="Hold 5s for Emergency Exit"
-                android:textAllCaps="false"
-                android:textColor="#FCA5A5"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
+            <!-- Strict Mode safe emergency recovery panel (hidden until requested) -->
             <LinearLayout
+                android:id="@+id/df_emergency_panel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center"
-                android:orientation="horizontal">
+                android:layout_marginTop="14dp"
+                android:background="@drawable/bg_deep_focus_card"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
 
-                <Button
-                    android:id="@+id/df_open_dialer_button"
-                    android:layout_width="0dp"
-                    android:layout_height="42dp"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_deep_focus_btn_ghost"
-                    android:stateListAnimator="@null"
-                    android:text="Open Phone"
-                    android:textAllCaps="false"
-                    android:textColor="#D4D4D8"
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Strict Mode Emergency Recovery"
+                    android:textColor="#F4F4F5"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Phone calls, Emergency Dialer, and Android Settings always stay accessible. If you truly need to end this Strict session now, press and hold below for 5 seconds."
+                    android:textColor="#A1A1AA"
                     android:textSize="12sp" />
 
+                <ProgressBar
+                    android:id="@+id/df_emergency_hold_progress"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="6dp"
+                    android:layout_marginTop="12dp"
+                    android:max="100"
+                    android:progress="0"
+                    android:progressTint="#FF8A3D" />
+
                 <Button
-                    android:id="@+id/df_open_accessibility_button"
-                    android:layout_width="0dp"
-                    android:layout_height="42dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
+                    android:id="@+id/df_emergency_hold_button"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:minHeight="48dp"
+                    android:paddingStart="14dp"
+                    android:paddingTop="10dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="10dp"
                     android:background="@drawable/bg_deep_focus_btn_ghost"
                     android:stateListAnimator="@null"
-                    android:text="Accessibility"
+                    android:text="Hold 5s for Emergency Exit"
                     android:textAllCaps="false"
-                    android:textColor="#D4D4D8"
-                    android:textSize="12sp" />
+                    android:textColor="#FCA5A5"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/df_open_dialer_button"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:minHeight="48dp"
+                        android:paddingStart="10dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="10dp"
+                        android:paddingBottom="8dp"
+                        android:background="@drawable/bg_deep_focus_btn_ghost"
+                        android:stateListAnimator="@null"
+                        android:text="Open Phone"
+                        android:textAllCaps="false"
+                        android:textColor="#D4D4D8"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/df_open_accessibility_button"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:minHeight="48dp"
+                        android:paddingStart="10dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="10dp"
+                        android:paddingBottom="8dp"
+                        android:background="@drawable/bg_deep_focus_btn_ghost"
+                        android:stateListAnimator="@null"
+                        android:text="Accessibility"
+                        android:textAllCaps="false"
+                        android:textColor="#D4D4D8"
+                        android:textSize="12sp" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
-    </LinearLayout>
+    </FrameLayout>
 </ScrollView>

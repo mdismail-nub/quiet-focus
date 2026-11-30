@@ -15,13 +15,14 @@ class AppBlockingAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         isServiceConnected = true
-        serviceInfo = AccessibilityServiceInfo().apply {
-            eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-            feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
-            notificationTimeout = 120L
-            flags = AccessibilityServiceInfo.DEFAULT
-        }
+        val existingInfo = serviceInfo ?: AccessibilityServiceInfo()
+        existingInfo.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        existingInfo.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
+        existingInfo.notificationTimeout = 50L
+        existingInfo.flags = AccessibilityServiceInfo.DEFAULT
+        serviceInfo = existingInfo
         DeepFocusManager.onAccessibilityServiceStateChanged(applicationContext, true)
+        DeepFocusManager.reconcileOnBootOrRestore(applicationContext)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -29,12 +30,19 @@ class AppBlockingAccessibilityService : AccessibilityService() {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString()?.trim() ?: return
         if (pkg.isEmpty()) return
-        DeepFocusManager.handleForegroundPackageChanged(applicationContext, pkg)
+        // Pass Service context (`this`) so Android 14+ / Samsung BAL exemptions apply cleanly
+        DeepFocusManager.handleForegroundPackageChanged(this, pkg)
     }
 
     override fun onInterrupt() {
         isServiceConnected = false
         DeepFocusManager.onAccessibilityServiceStateChanged(applicationContext, false)
+    }
+
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        isServiceConnected = false
+        DeepFocusManager.onAccessibilityServiceStateChanged(applicationContext, false)
+        return super.onUnbind(intent)
     }
 
     override fun onDestroy() {

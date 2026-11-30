@@ -11,9 +11,13 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import dev.mdismail.quietfocus.FocusNativeState
 import dev.mdismail.quietfocus.MainActivity
 import dev.mdismail.quietfocus.R
@@ -44,6 +48,7 @@ class DeepFocusBlockingActivity : AppCompatActivity() {
     }
 
     private lateinit var policyBadge: TextView
+    private lateinit var subtitleView: TextView
     private lateinit var taskLabelView: TextView
     private lateinit var countdownView: TextView
     private lateinit var blockedAppLabel: TextView
@@ -91,9 +96,32 @@ class DeepFocusBlockingActivity : AppCompatActivity() {
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_deep_focus_blocking)
 
+        val rootScroll = findViewById<ScrollView>(R.id.df_root_scroll)
+        if (rootScroll != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(rootScroll) { v, windowInsets ->
+                val bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                )
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                WindowInsetsCompat.CONSUMED
+            }
+        }
+
+        val contentContainer = findViewById<LinearLayout>(R.id.df_content_container)
+        if (contentContainer != null) {
+            val maxTabletPx = (480f * resources.displayMetrics.density).toInt()
+            if (resources.displayMetrics.widthPixels > maxTabletPx) {
+                contentContainer.layoutParams = contentContainer.layoutParams.apply {
+                    width = maxTabletPx
+                }
+            }
+        }
+
         policyBadge = findViewById(R.id.df_policy_badge)
+        subtitleView = findViewById(R.id.df_subtitle)
         taskLabelView = findViewById(R.id.df_task_label)
         countdownView = findViewById(R.id.df_countdown_text)
         blockedAppLabel = findViewById(R.id.df_blocked_app_label)
@@ -173,6 +201,10 @@ class DeepFocusBlockingActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (!DeepFocusManager.isBlockingCurrentlyActive(this)) {
+            finish()
+            return
+        }
         handler.removeCallbacks(tickRunnable)
         handler.post(tickRunnable)
     }
@@ -214,12 +246,13 @@ class DeepFocusBlockingActivity : AppCompatActivity() {
             .coerceAtLeast(activeSession.sessionAttemptsCount)
 
         taskLabelView.text = label
-        blockedAppLabel.text = "$blockedAppName is paused"
+        subtitleView.text = "$blockedAppName was redirected by Focus while your timer runs."
+        blockedAppLabel.text = "$blockedAppName · redirected"
         motivationText.text = MOTIVATIONAL_QUOTES[(attempts % MOTIVATIONAL_QUOTES.size).coerceAtLeast(0)]
         attemptsText.text = if (attempts == 1) {
-            "1 distraction stayed blocked this session"
+            "1 distraction redirected this session"
         } else {
-            "$attempts distractions stayed blocked this session"
+            "$attempts distractions redirected this session"
         }
 
         val isStrict = lockPolicy == DeepFocusPreferences.POLICY_STRICT ||

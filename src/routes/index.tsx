@@ -22,7 +22,11 @@ import { AMBIENT_OPTIONS, clampAmbientVolume } from "@/lib/ambient-controls";
 import { clampBackgroundDim } from "@/lib/custom-background-db";
 import { useOrientationImmersive } from "@/lib/use-orientation";
 import { isCapacitorAndroid } from "@/lib/capacitor-native";
-import { canPauseSessionFreely, formatLockPolicyLabel } from "@/lib/deep-focus";
+import {
+  canPauseSessionFreely,
+  formatLockPolicyLabel,
+  hasLiveBlockingCapability,
+} from "@/lib/deep-focus";
 import { getTimeBasedGreeting, pickCompletionMessage } from "@/lib/widgets";
 import { CloudMascot, type CloudExpression } from "@/components/CloudMascot";
 import { FirstTimeOnboarding } from "@/components/FirstTimeOnboarding";
@@ -61,6 +65,8 @@ function FocusScreen() {
   const [emergencyHoldPct, setEmergencyHoldPct] = useState(0);
   const [holdingEmergency, setHoldingEmergency] = useState(false);
   const { timer, settings, gamification, analytics, sessions, triggerDeepFocusEmergencyExit } = f;
+  const isAndroid = f.ready && (f.isNativeAndroidRuntime || isCapacitorAndroid());
+  const deepFocusCapable = hasLiveBlockingCapability(f.deepFocusPermissions);
 
   useEffect(() => {
     if (!holdingEmergency) {
@@ -349,9 +355,11 @@ function FocusScreen() {
               <span>
                 {!f.ready || !f.deepFocusConfig.enabled
                   ? "Deep Focus: Off"
-                  : isCapacitorAndroid() && !f.deepFocusPermissions.accessibilityEnabled
+                  : isAndroid && !deepFocusCapable
                     ? "Deep Focus: Setup needed"
-                    : `Deep Focus: ${f.deepFocusConfig.selectedPackages.length} apps · ${formatLockPolicyLabel(f.deepFocusConfig.lockPolicy).replace(" Mode", "")}`}
+                    : isAndroid && f.deepFocusBlockingNow
+                      ? `Deep Focus: Active · ${f.deepFocusConfig.selectedPackages.length} apps`
+                      : `Deep Focus: ${f.deepFocusConfig.selectedPackages.length} apps · ${formatLockPolicyLabel(f.deepFocusConfig.lockPolicy).replace(" Mode", "")}`}
               </span>
             </Link>
 
@@ -402,7 +410,7 @@ function FocusScreen() {
               (canPauseSessionFreely({
                 config: f.deepFocusConfig,
                 timerKind: timer.kind,
-                isAndroid: isCapacitorAndroid(),
+                isAndroid,
                 permissions: f.deepFocusPermissions,
               }) ? (
                 <PillButton

@@ -39,8 +39,17 @@ export interface DeepFocusPermissions {
   serviceConnected: boolean;
   usageAccessGranted: boolean;
   batteryOptimizationIgnored: boolean;
+  notificationsGranted?: boolean;
+  exactAlarmGranted?: boolean;
   appVisibilityReady: boolean;
+  appVisibilityError?: string;
+  mayNeedRestrictedSettings?: boolean;
+  widgetPinSupported?: boolean;
+  overallReady?: boolean;
   allReady: boolean;
+  manufacturer?: string;
+  sdkInt?: number;
+  androidVersionName?: string;
 }
 
 export interface DeepFocusStats {
@@ -109,8 +118,17 @@ export function createDefaultDeepFocusPermissions(): DeepFocusPermissions {
     serviceConnected: false,
     usageAccessGranted: false,
     batteryOptimizationIgnored: true,
+    notificationsGranted: false,
+    exactAlarmGranted: true,
     appVisibilityReady: true,
+    appVisibilityError: "",
+    mayNeedRestrictedSettings: false,
+    widgetPinSupported: false,
+    overallReady: false,
     allReady: false,
+    manufacturer: "",
+    sdkInt: 0,
+    androidVersionName: "",
   };
 }
 
@@ -315,6 +333,17 @@ export function removeSelectedApps(
   return currentSelected.filter((pkg) => !removeSet.has(pkg));
 }
 
+export function hasLiveBlockingCapability(permissions: DeepFocusPermissions): boolean {
+  return (
+    (permissions.accessibilityEnabled && permissions.serviceConnected) ||
+    permissions.usageAccessGranted
+  );
+}
+
+export function isDeepFocusServiceReady(permissions: DeepFocusPermissions): boolean {
+  return hasLiveBlockingCapability(permissions) && permissions.appVisibilityReady;
+}
+
 export function isStrictSessionLockActive(params: {
   config: DeepFocusConfig;
   timerKind: "focus" | "break";
@@ -327,7 +356,7 @@ export function isStrictSessionLockActive(params: {
   if (timerKind !== "focus") return false;
   if (timerStatus !== "running" && timerStatus !== "paused") return false;
   if (config.selectedPackages.length === 0) return false;
-  if (isAndroid && !permissions.accessibilityEnabled) return false;
+  if (isAndroid && !hasLiveBlockingCapability(permissions)) return false;
   if (config.lockPolicy === "strict") return true;
   if (config.lockPolicy === "custom" && !config.customConfig.allowEndEarly) return true;
   return false;
@@ -343,7 +372,7 @@ export function canPauseSessionFreely(params: {
   if (!config.enabled || timerKind !== "focus" || config.selectedPackages.length === 0) {
     return true;
   }
-  if (isAndroid && !permissions.accessibilityEnabled) return true;
+  if (isAndroid && !hasLiveBlockingCapability(permissions)) return true;
   if (config.lockPolicy === "strict") return false;
   if (config.lockPolicy === "custom") return config.customConfig.allowPause;
   return true;

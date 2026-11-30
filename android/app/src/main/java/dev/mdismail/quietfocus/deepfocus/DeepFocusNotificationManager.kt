@@ -14,8 +14,10 @@ import dev.mdismail.quietfocus.R
 
 object DeepFocusNotificationManager {
     private const val CHANNEL_DEEP_FOCUS = "quiet_focus_deep_focus"
+    private const val CHANNEL_DEEP_FOCUS_URGENT = "quiet_focus_deep_focus_urgent"
     private const val NOTIF_PERMISSION_REVOKED_ID = 4301
     private const val NOTIF_DEEP_FOCUS_ACTIVE_ID = 4302
+    private const val NOTIF_BLOCKED_FALLBACK_ID = 4303
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -29,6 +31,16 @@ object DeepFocusNotificationManager {
             setShowBadge(false)
         }
         nm.createNotificationChannel(channel)
+
+        val urgentChannel = NotificationChannel(
+            CHANNEL_DEEP_FOCUS_URGENT,
+            "Deep Focus Redirect Alerts",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "Alerts when a blocked app is opened while Deep Focus is active"
+            setShowBadge(false)
+        }
+        nm.createNotificationChannel(urgentChannel)
     }
 
     fun showProtectionActiveNotification(context: Context, blockedCount: Int, policy: String) {
@@ -65,9 +77,41 @@ object DeepFocusNotificationManager {
         }
     }
 
+    fun showBlockedRedirectFallbackNotification(
+        context: Context,
+        appName: String,
+        blockIntent: Intent,
+    ) {
+        ensureChannel(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val pending = PendingIntent.getActivity(
+            context,
+            4303,
+            blockIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val builder = NotificationCompat.Builder(context, CHANNEL_DEEP_FOCUS_URGENT)
+            .setSmallIcon(R.drawable.ic_stat_focus)
+            .setColor(Color.parseColor("#FF8A3D"))
+            .setContentTitle("$appName is paused during Deep Focus")
+            .setContentText("Tap to return to your active Focus session.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .setFullScreenIntent(pending, true)
+
+        try {
+            nm.notify(NOTIF_BLOCKED_FALLBACK_ID, builder.build())
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS not granted
+        }
+    }
+
     fun clearProtectionActiveNotification(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         nm.cancel(NOTIF_DEEP_FOCUS_ACTIVE_ID)
+        nm.cancel(NOTIF_BLOCKED_FALLBACK_ID)
     }
 
     fun notifyPermissionRevoked(context: Context) {
@@ -106,5 +150,6 @@ object DeepFocusNotificationManager {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         nm.cancel(NOTIF_DEEP_FOCUS_ACTIVE_ID)
         nm.cancel(NOTIF_PERMISSION_REVOKED_ID)
+        nm.cancel(NOTIF_BLOCKED_FALLBACK_ID)
     }
 }

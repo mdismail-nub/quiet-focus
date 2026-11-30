@@ -18,7 +18,7 @@ import { AMBIENT_OPTIONS, clampAmbientVolume } from "@/lib/ambient-controls";
 import { CHIME_TONES, clampChimeVolume } from "@/lib/sound-notifications";
 import { LANDSCAPE_THEMES } from "@/lib/landscape-themes";
 import { getWidgetStyleSpec } from "@/lib/widgets";
-import { formatLockPolicyLabel } from "@/lib/deep-focus";
+import { formatLockPolicyLabel, hasLiveBlockingCapability } from "@/lib/deep-focus";
 import {
   getNativeBatteryOptimizationStatus,
   isCapacitorAndroid,
@@ -148,8 +148,8 @@ function SettingsScreen() {
   const [wakeLockSupported, setWakeLockSupported] = useState(true);
   const [batteryOk, setBatteryOk] = useState(true);
 
-  const isNative = f.ready && isCapacitorNative();
-  const isAndroid = f.ready && isCapacitorAndroid();
+  const isNative = f.ready && (f.isNativeAndroidRuntime || isCapacitorNative());
+  const isAndroid = f.ready && (f.isNativeAndroidRuntime || isCapacitorAndroid());
 
   useEffect(() => {
     setWakeLockSupported(
@@ -442,7 +442,9 @@ function SettingsScreen() {
           label="Deep Focus App Blocking"
           hint={
             f.ready && f.deepFocusConfig.enabled
-              ? `${f.deepFocusConfig.selectedPackages.length} apps · ${formatLockPolicyLabel(f.deepFocusConfig.lockPolicy)}`
+              ? isAndroid && !hasLiveBlockingCapability(f.deepFocusPermissions)
+                ? "Setup needed · Open Accessibility Settings"
+                : `${f.deepFocusConfig.selectedPackages.length} apps · ${formatLockPolicyLabel(f.deepFocusConfig.lockPolicy)}`
               : isAndroid
                 ? "Pause distracting apps while focusing"
                 : "Available natively in Focus Android"

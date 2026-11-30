@@ -2,7 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Award, Check, ChevronRight, Flame, Lock, Shield, Sparkles } from "lucide-react";
 import { useFocus } from "@/lib/focus-store";
-import { getMostAttemptedBlockedApp } from "@/lib/deep-focus";
+import { getMostAttemptedBlockedApp, hasLiveBlockingCapability } from "@/lib/deep-focus";
+import { isCapacitorAndroid } from "@/lib/capacitor-native";
 import { computeStats, formatMinutes, goalProgress } from "@/lib/stats";
 import { BottomNav, Card, Header, SyncStatusChip } from "@/components/ui-kit";
 import { FocusAnalytics } from "@/components/FocusAnalytics";
@@ -53,7 +54,11 @@ function ProgressScreen() {
     pendingMinutes,
     deepFocusStats,
     deepFocusConfig,
+    deepFocusPermissions,
+    deepFocusBlockingNow,
+    isNativeAndroidRuntime,
   } = useFocus();
+  const isAndroid = ready && (isNativeAndroidRuntime || isCapacitorAndroid());
   const s = computeStats(sessions);
   const hasGoal = settings.dailyGoal > 0;
   const gp = goalProgress(s.todayMinutes, settings.dailyGoal);
@@ -402,7 +407,19 @@ function ProgressScreen() {
               </span>
               <div>
                 <p className="text-sm font-semibold">
-                  {ready && deepFocusConfig.enabled ? "Deep Focus Enabled" : "Deep Focus Ready"}
+                  {!ready
+                    ? "Deep Focus"
+                    : isAndroid &&
+                        deepFocusBlockingNow &&
+                        hasLiveBlockingCapability(deepFocusPermissions)
+                      ? "Deep Focus Active"
+                      : deepFocusConfig.enabled &&
+                          isAndroid &&
+                          !hasLiveBlockingCapability(deepFocusPermissions)
+                        ? "Deep Focus: Setup needed"
+                        : deepFocusConfig.enabled
+                          ? "Deep Focus Enabled"
+                          : "Deep Focus Ready"}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {ready

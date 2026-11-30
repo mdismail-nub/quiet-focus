@@ -31,6 +31,22 @@ public class FocusTimerService extends Service {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable completionRunnable = () -> handleComplete();
+    private final Runnable usagePollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (DeepFocusManager.shouldPollUsageStats(FocusTimerService.this)) {
+                DeepFocusManager.pollUsageStatsFallback(FocusTimerService.this);
+                handler.postDelayed(this, 1500L);
+            }
+        }
+    };
+
+    private void startUsagePollIfNeeded() {
+        handler.removeCallbacks(usagePollRunnable);
+        if (DeepFocusManager.shouldPollUsageStats(this)) {
+            handler.postDelayed(usagePollRunnable, 1500L);
+        }
+    }
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -43,6 +59,7 @@ public class FocusTimerService extends Service {
 
         String action = intent != null ? intent.getAction() : ACTION_RESUME;
         if (ACTION_STOP.equals(action)) {
+            handler.removeCallbacks(usagePollRunnable);
             cancelCompletionCallbacksAndAlarm(this);
             FocusNativeState.saveTimerState(
                 this,
@@ -93,6 +110,7 @@ public class FocusTimerService extends Service {
             startForegroundCompat(buildOngoingNotification(false, leftMs));
             FocusWidgetHelper.updateAllWidgets(this);
             DeepFocusManager.onTimerPaused(this, leftMs);
+            startUsagePollIfNeeded();
             return START_STICKY;
         }
 
@@ -121,6 +139,7 @@ public class FocusTimerService extends Service {
         }
 
         if (!"running".equals(status)) {
+            handler.removeCallbacks(usagePollRunnable);
             FocusWidgetHelper.updateAllWidgets(this);
             stopForegroundCompat();
             stopSelf();
@@ -137,10 +156,12 @@ public class FocusTimerService extends Service {
         scheduleCompletionCallbacksAndAlarm(this, endAt, remainingMs);
         FocusWidgetHelper.updateAllWidgets(this);
         DeepFocusManager.onTimerStartedOrSynced(this);
+        startUsagePollIfNeeded();
         return START_STICKY;
     }
 
     private void handleComplete() {
+        handler.removeCallbacks(usagePollRunnable);
         handler.removeCallbacks(completionRunnable);
         cancelCompletionAlarm(this);
 
@@ -437,6 +458,7 @@ public class FocusTimerService extends Service {
 
     @Override
     public void onDestroy() {
+        handler.removeCallbacks(usagePollRunnable);
         handler.removeCallbacks(completionRunnable);
         super.onDestroy();
     }

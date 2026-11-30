@@ -129,10 +129,10 @@ export function PillButton({
     <button
       {...p}
       className={cn(
-        "press h-14 w-full rounded-full text-[15px] font-semibold transition-colors disabled:opacity-40",
+        "press min-h-14 w-full rounded-full px-5 py-3 text-[15px] font-semibold transition-colors disabled:opacity-40",
         variant === "primary" && "bg-ink text-ink-foreground",
         variant === "outline" && "border border-border bg-card text-foreground",
-        variant === "ghost" && "h-11 text-muted-foreground hover:text-foreground",
+        variant === "ghost" && "min-h-11 py-2 text-muted-foreground hover:text-foreground",
         variant === "danger" && "bg-coral text-primary-foreground",
         className,
       )}

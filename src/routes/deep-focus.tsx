@@ -7,10 +7,12 @@ import {
   CheckCircle2,
   ChevronRight,
   FolderLock,
+  Info,
   Layers,
   Lock,
   RefreshCw,
   Search,
+  Settings2,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
@@ -25,6 +27,8 @@ import {
   formatLockPolicyDescription,
   formatLockPolicyLabel,
   groupInstalledAppsByCategory,
+  hasLiveBlockingCapability,
+  isDeepFocusServiceReady,
   mergeSelectedApps,
   removeSelectedApps,
   type AppCategory,
@@ -33,8 +37,11 @@ import {
 } from "@/lib/deep-focus";
 import {
   isCapacitorAndroid,
+  openAccessibilitySettingsNative,
+  openAppDetailsSettingsNative,
+  openExactAlarmSettingsNative,
   openNativeBatteryOptimizationSettings,
-  requestAccessibilityPermissionNative,
+  openNativeNotificationSettings,
   requestUsageAccessNative,
 } from "@/lib/capacitor-native";
 import { Card, Header, PillButton, Sheet } from "@/components/ui-kit";
@@ -102,25 +109,37 @@ const POLICIES: { id: LockPolicy; title: string; badge: string }[] = [
   { id: "custom", title: "Custom Mode", badge: "Tailored" },
 ];
 
+const WIZARD_TOTAL_STEPS = 11;
+
 export function DeepFocusScreen() {
   const f = useFocus();
-  const isAndroid = f.ready && isCapacitorAndroid();
+  const isAndroid = f.ready && (f.isNativeAndroidRuntime || isCapacitorAndroid());
   const cfg = f.deepFocusConfig;
   const perms = f.deepFocusPermissions;
+  const liveCapable = hasLiveBlockingCapability(perms);
+  const serviceReady = isDeepFocusServiceReady(perms) && f.deepFocusAppDiscoveryAvailable;
 
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<AppCategory | "All">("All");
   const [permissionSheetOpen, setPermissionSheetOpen] = useState(false);
+  const [wizardStep, setWizardStep] = useState(1);
+  const [accessibilityDisclosureAccepted, setAccessibilityDisclosureAccepted] = useState(false);
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
   const [newProfileName, setNewProfileName] = useState("");
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
   useEffect(() => {
     if (!isAndroid) return;
-    if (f.deepFocusInstalledApps.length === 0 && !f.deepFocusLoadingApps) {
-      void f.refreshInstalledApps();
-    }
     void f.refreshDeepFocusStatus();
+    void f.refreshInstalledApps();
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        void f.refreshDeepFocusStatus();
+        void f.refreshInstalledApps();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAndroid]);
 
@@ -168,15 +187,34 @@ export function DeepFocusScreen() {
     setProfileSheetOpen(false);
   };
 
+  const openSetupWizard = (initialStep = 1) => {
+    setWizardStep(initialStep);
+    if (perms.accessibilityEnabled) {
+      setAccessibilityDisclosureAccepted(true);
+    }
+    setPermissionSheetOpen(true);
+  };
+
   const sessionRunningOrPaused =
     f.timer.kind === "focus" && (f.timer.status === "running" || f.timer.status === "paused");
+
+  const notificationsGranted = perms.notificationsGranted ?? f.notificationPermission === "granted";
+  const exactAlarmGranted = perms.exactAlarmGranted ?? true;
+  const backgroundReady = perms.batteryOptimizationIgnored && exactAlarmGranted;
+  const showRestrictedSettingsGuide =
+    isAndroid &&
+    !perms.accessibilityEnabled &&
+    (Boolean(perms.mayNeedRestrictedSettings) || (perms.sdkInt ?? 0) >= 33);
+
+  const overallReadinessLabel =
+    f.deepFocusBlockingNow && liveCapable ? "Active" : serviceReady ? "Ready" : "Needs setup";
 
   return (
     <div className="screen-in min-h-dvh pb-16">
       <Header back />
 
-      <div className="mt-2 flex items-start justify-between gap-3">
-        <div>
+      <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
           <h1 className="text-[26px] font-semibold tracking-tight">Deep Focus</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Pause distracting apps on Android while your focus timer runs.
@@ -207,67 +245,257 @@ export function DeepFocusScreen() {
             disabled={f.deepFocusStrictLockActive}
             onChange={(next) => {
               f.setDeepFocusEnabled(next);
-              if (next && isAndroid && !perms.accessibilityEnabled) {
-                setPermissionSheetOpen(true);
+              if (next && isAndroid && (!perms.accessibilityEnabled || !perms.serviceConnected)) {
+                openSetupWizard(perms.accessibilityEnabled ? 6 : 3);
               }
             }}
           />
         </div>
 
-        {/* Permission revocation or setup notice on Android */}
-        {isAndroid &&
-          (f.deepFocusRevokedMidSession || (cfg.enabled && !perms.accessibilityEnabled)) && (
-            <div className="mt-4 rounded-2xl border border-coral/35 bg-coral/10 p-3.5 text-xs">
-              <div className="flex items-start gap-2.5">
-                <ShieldAlert className="mt-0.5 size-4 shrink-0 text-coral" />
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold text-foreground">
-                    {f.deepFocusRevokedMidSession
-                      ? "Accessibility permission was turned off"
+        {/* Permission revocation or guided setup notice on Android */}
+        {isAndroid && (f.deepFocusRevokedMidSession || !liveCapable) && (
+          <div className="mt-4 rounded-2xl border border-coral/35 bg-coral/10 p-3.5 text-xs">
+            <div className="flex items-start gap-2.5">
+              <ShieldAlert className="mt-0.5 size-4 shrink-0 text-coral" />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-foreground">
+                  {f.deepFocusRevokedMidSession
+                    ? "Accessibility permission was turned off"
+                    : perms.accessibilityEnabled && !perms.serviceConnected
+                      ? "Accessibility service enabled — service disconnected"
                       : "Accessibility permission needed to block apps"}
-                  </p>
-                  <p className="mt-1 leading-relaxed text-muted-foreground">
-                    Focus will never claim blocking is active without permission. Grant Focus Deep
-                    Focus App Guard in Android Accessibility Settings to detect blocked apps.
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void requestAccessibilityPermissionNative()}
-                      className="press min-h-11 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground"
-                    >
-                      Open Accessibility Settings
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPermissionSheetOpen(true)}
-                      className="press min-h-11 rounded-full border border-border bg-card px-3.5 text-xs font-medium text-foreground"
-                    >
-                      How it works
-                    </button>
-                  </div>
+                </p>
+                <p className="mt-1 leading-relaxed text-muted-foreground">
+                  {perms.accessibilityEnabled && !perms.serviceConnected
+                    ? "Android lists Focus as enabled, but the Accessibility service is not bound right now. Toggle Focus Deep Focus App Guard off and back on in Accessibility Settings, or grant Usage Access as backup."
+                    : "Focus never claims blocking is active without an active Accessibility connection. Review the disclosure and enable Focus Deep Focus App Guard."}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openSetupWizard(perms.accessibilityEnabled ? 6 : 3)}
+                    className="press min-h-11 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground"
+                  >
+                    Setup wizard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void openAccessibilitySettingsNative()}
+                    className="press min-h-11 rounded-full border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground"
+                  >
+                    Open Accessibility Settings
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void f.refreshDeepFocusStatus();
+                      void f.refreshInstalledApps();
+                    }}
+                    className="press min-h-11 rounded-full border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground"
+                  >
+                    Refresh status
+                  </button>
                 </div>
               </div>
             </div>
-          )}
+          </div>
+        )}
 
-        {isAndroid && perms.accessibilityEnabled && (
-          <div className="mt-4 flex items-center justify-between gap-2 rounded-2xl border border-border bg-secondary/45 px-3.5 py-2.5 text-xs">
+        {/* Android 13+ Restricted Settings Guidance */}
+        {showRestrictedSettingsGuide && (
+          <div
+            data-testid="restricted-settings-guide"
+            className="mt-3 rounded-2xl border border-primary/30 bg-primary-soft/45 p-3.5 text-xs"
+          >
+            <div className="flex items-start gap-2.5">
+              <Info className="mt-0.5 size-4 shrink-0 text-primary" />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-foreground">
+                  See &ldquo;Restricted setting&rdquo; on Android{" "}
+                  {perms.androidVersionName || "13+"}?
+                </p>
+                <p className="mt-1 leading-relaxed text-muted-foreground">
+                  Android disables Accessibility toggles by default for APKs installed outside
+                  Google Play. If the switch is grayed out:
+                </p>
+                <ol className="mt-2 list-inside list-decimal space-y-1 text-muted-foreground">
+                  <li>
+                    Tap <strong className="text-foreground">Open App Info</strong> below.
+                  </li>
+                  <li>
+                    Tap the <strong className="text-foreground">3-dot menu (⋮)</strong> in the
+                    top-right corner and choose{" "}
+                    <strong className="text-foreground">Allow restricted settings</strong>.
+                  </li>
+                  <li>
+                    Return and tap{" "}
+                    <strong className="text-foreground">Open Accessibility Settings</strong> to turn
+                    on <strong className="text-foreground">Focus Deep Focus App Guard</strong>.
+                  </li>
+                </ol>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void openAppDetailsSettingsNative()}
+                    className="press min-h-11 rounded-full bg-ink px-4 py-2 text-xs font-semibold text-ink-foreground"
+                  >
+                    Open App Info
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void openAccessibilitySettingsNative()}
+                    className="press min-h-11 rounded-full border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground"
+                  >
+                    Open Accessibility Settings
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {isAndroid && liveCapable && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-secondary/45 px-3.5 py-2.5 text-xs">
             <span className="flex items-center gap-2 font-medium text-foreground">
               <CheckCircle2 className="size-4 shrink-0 text-primary" />
-              App Guard ready
-              {!perms.serviceConnected && " (waiting for system bind)"}
+              {f.deepFocusBlockingNow ? "Deep Focus blocking active" : "App Guard ready"}
+              {!perms.serviceConnected && perms.usageAccessGranted && " (Usage Access backup)"}
             </span>
             <button
               type="button"
-              onClick={() => setPermissionSheetOpen(true)}
-              className="press min-h-9 px-2 font-semibold text-primary"
+              onClick={() => openSetupWizard(11)}
+              className="press min-h-10 px-2 font-semibold text-primary"
             >
-              Permissions
+              Setup &amp; permissions
             </button>
           </div>
         )}
       </Card>
+
+      {/* Android Native Diagnostic Status Indicators (8 explicit capabilities) */}
+      {isAndroid && (
+        <Card className="mt-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">
+                Android protection diagnostics
+              </p>
+              {perms.sdkInt ? (
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Android {perms.androidVersionName || `API ${perms.sdkInt}`} (SDK {perms.sdkInt})
+                </p>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openSetupWizard(1)}
+                className="press inline-flex min-h-10 items-center gap-1 rounded-full border border-border bg-secondary/50 px-3 text-xs font-medium text-foreground"
+              >
+                <Settings2 className="size-3.5 text-primary" />
+                Wizard
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void f.refreshDeepFocusStatus();
+                  void f.refreshInstalledApps();
+                }}
+                className="press inline-flex min-h-10 items-center gap-1 px-1.5 text-xs font-medium text-primary"
+              >
+                <RefreshCw className="size-3.5" />
+                Re-check
+              </button>
+            </div>
+          </div>
+
+          <div
+            data-testid="android-diagnostic-grid"
+            className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2"
+          >
+            <div className="rounded-xl border border-border bg-secondary/35 px-3 py-2">
+              <span className="text-muted-foreground">Android native support: </span>
+              <strong className="text-primary">Native active</strong>
+            </div>
+            <div className="rounded-xl border border-border bg-secondary/35 px-3 py-2">
+              <span className="text-muted-foreground">App discovery: </span>
+              <strong
+                className={
+                  f.deepFocusAppDiscoveryAvailable && perms.appVisibilityReady
+                    ? "text-primary"
+                    : "text-coral"
+                }
+              >
+                {f.deepFocusAppDiscoveryAvailable && perms.appVisibilityReady
+                  ? "Available"
+                  : "Unavailable"}
+              </strong>
+            </div>
+            <div className="rounded-xl border border-border bg-secondary/35 px-3 py-2">
+              <span className="text-muted-foreground">Accessibility permission: </span>
+              <strong className={perms.accessibilityEnabled ? "text-primary" : "text-coral"}>
+                {perms.accessibilityEnabled ? "Enabled" : "Disabled"}
+              </strong>
+            </div>
+            <div className="rounded-xl border border-border bg-secondary/35 px-3 py-2">
+              <span className="text-muted-foreground">Accessibility service connection: </span>
+              <strong className={perms.serviceConnected ? "text-primary" : "text-coral"}>
+                {perms.serviceConnected ? "Connected" : "Disconnected"}
+              </strong>
+            </div>
+            <div className="rounded-xl border border-border bg-secondary/35 px-3 py-2">
+              <span className="text-muted-foreground">Usage access: </span>
+              <strong className={perms.usageAccessGranted ? "text-primary" : "text-foreground"}>
+                {perms.usageAccessGranted ? "Granted" : "Optional backup"}
+              </strong>
+            </div>
+            <div className="rounded-xl border border-border bg-secondary/35 px-3 py-2">
+              <span className="text-muted-foreground">Background timer readiness: </span>
+              <strong className={backgroundReady ? "text-primary" : "text-foreground"}>
+                {backgroundReady
+                  ? "Ready"
+                  : !exactAlarmGranted
+                    ? "Approximate alarms"
+                    : "Battery optimized"}
+              </strong>
+            </div>
+            <div className="rounded-xl border border-border bg-secondary/35 px-3 py-2">
+              <span className="text-muted-foreground">Notification permission: </span>
+              <strong className={notificationsGranted ? "text-primary" : "text-coral"}>
+                {notificationsGranted ? "Granted" : "Not granted"}
+              </strong>
+            </div>
+            <div className="rounded-xl border border-border bg-secondary/35 px-3 py-2">
+              <span className="text-muted-foreground">Overall Deep Focus: </span>
+              <strong className={serviceReady ? "text-primary" : "text-coral"}>
+                {overallReadinessLabel}
+              </strong>
+            </div>
+          </div>
+
+          {!serviceReady && (
+            <ol className="mt-3 space-y-1.5 border-t border-border pt-3 text-xs text-muted-foreground">
+              <li>
+                <strong className="text-foreground">Step 1:</strong> Review the Accessibility
+                disclosure and enable{" "}
+                <strong className="text-foreground">Focus Deep Focus App Guard</strong>.
+              </li>
+              <li>
+                <strong className="text-foreground">Step 2:</strong> On Android 13+ sideloaded
+                builds, allow restricted settings in{" "}
+                <strong className="text-foreground">App Info</strong> first if Accessibility is
+                disabled.
+              </li>
+              <li>
+                <strong className="text-foreground">Step 3:</strong> Confirm both{" "}
+                <strong className="text-foreground">Enabled</strong> and{" "}
+                <strong className="text-foreground">Connected</strong> above, then select apps
+                below.
+              </li>
+            </ol>
+          )}
+        </Card>
+      )}
 
       {/* Honest Web/PWA Platform Notice (zero fake apps) */}
       {!isAndroid && f.ready && (
@@ -288,7 +516,7 @@ export function DeepFocusScreen() {
 
       {/* Lock Policy Configuration */}
       <section aria-labelledby="policy-heading" className="mt-6">
-        <div className="mb-2 flex items-center justify-between px-1">
+        <div className="mb-2 flex items-center justify-between gap-2 px-1">
           <h2 id="policy-heading" className="text-xs font-medium text-muted-foreground">
             Lock policy
           </h2>
@@ -328,7 +556,7 @@ export function DeepFocusScreen() {
                   {selected && <Check className="size-3" strokeWidth={3} />}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-center justify-between gap-2">
+                  <span className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[15px] font-semibold text-foreground">{pol.title}</span>
                     <span className="text-[11px] font-medium text-muted-foreground">
                       {pol.badge}
@@ -509,7 +737,7 @@ export function DeepFocusScreen() {
               })}
             </div>
 
-            <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 text-xs">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs">
               <button
                 type="button"
                 onClick={handleToggleSelectVisible}
@@ -531,6 +759,23 @@ export function DeepFocusScreen() {
               )}
             </div>
           </Card>
+
+          {(!f.deepFocusAppDiscoveryAvailable || f.deepFocusAppDiscoveryError) && (
+            <Card className="mt-3 border-coral/35 bg-coral/10 p-4 text-xs">
+              <p className="font-semibold text-foreground">Unable to load installed apps</p>
+              <p className="mt-1 text-muted-foreground">
+                {f.deepFocusAppDiscoveryError ||
+                  "Android did not return launchable applications. Check App Visibility or retry."}
+              </p>
+              <button
+                type="button"
+                onClick={() => void f.refreshInstalledApps()}
+                className="press mt-3 min-h-11 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground"
+              >
+                Retry app discovery
+              </button>
+            </Card>
+          )}
 
           {f.deepFocusLoadingApps && f.deepFocusInstalledApps.length === 0 ? (
             <Card className="mt-3 py-8 text-center text-xs text-muted-foreground">
@@ -608,15 +853,16 @@ export function DeepFocusScreen() {
         <Card className="divide-y divide-border py-1">
           <button
             type="button"
-            onClick={() => setPermissionSheetOpen(true)}
+            onClick={() => openSetupWizard(1)}
             className="press flex min-h-14 w-full items-center justify-between gap-3 py-3 text-left"
           >
             <div className="flex items-center gap-3">
               <ShieldCheck className="size-4 shrink-0 text-primary" />
               <div>
-                <span className="block text-[15px]">Permission &amp; privacy guide</span>
+                <span className="block text-[15px]">Interactive setup &amp; privacy guide</span>
                 <span className="text-xs text-muted-foreground">
-                  Why app list and Accessibility access are requested—and stored only on-device
+                  Step-by-step setup, Restricted Settings help, and prominent Accessibility
+                  disclosure
                 </span>
               </div>
             </div>
@@ -624,24 +870,43 @@ export function DeepFocusScreen() {
           </button>
 
           {isAndroid && (
-            <button
-              type="button"
-              onClick={() => void requestUsageAccessNative()}
-              className="press flex min-h-14 w-full items-center justify-between gap-3 py-3 text-left"
-            >
-              <div className="flex items-center gap-3">
-                <SlidersHorizontal className="size-4 shrink-0 text-primary" />
-                <div>
-                  <span className="block text-[15px]">Usage Access (optional OEM helper)</span>
-                  <span className="text-xs text-muted-foreground">
-                    {perms.usageAccessGranted
-                      ? "Granted"
-                      : "Optional fallback on restrictive OEM devices"}
-                  </span>
+            <>
+              <button
+                type="button"
+                onClick={() => void openAppDetailsSettingsNative()}
+                className="press flex min-h-14 w-full items-center justify-between gap-3 py-3 text-left"
+              >
+                <div className="flex items-center gap-3">
+                  <Info className="size-4 shrink-0 text-primary" />
+                  <div>
+                    <span className="block text-[15px]">App Info &amp; Restricted Settings</span>
+                    <span className="text-xs text-muted-foreground">
+                      Allow restricted settings on Android 13+ sideloaded APKs via 3-dot menu
+                    </span>
+                  </div>
                 </div>
-              </div>
-              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-            </button>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void requestUsageAccessNative()}
+                className="press flex min-h-14 w-full items-center justify-between gap-3 py-3 text-left"
+              >
+                <div className="flex items-center gap-3">
+                  <SlidersHorizontal className="size-4 shrink-0 text-primary" />
+                  <div>
+                    <span className="block text-[15px]">Usage Access (optional OEM helper)</span>
+                    <span className="text-xs text-muted-foreground">
+                      {perms.usageAccessGranted
+                        ? "Granted"
+                        : "Optional fallback when Accessibility Service is unavailable"}
+                    </span>
+                  </div>
+                </div>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            </>
           )}
 
           <button
@@ -666,88 +931,351 @@ export function DeepFocusScreen() {
         </Card>
       </section>
 
-      {/* Permission & Privacy Onboarding Sheet */}
+      {/* Interactive Universal Setup & Verification Wizard Sheet (Steps 1–11) */}
       <Sheet
         open={permissionSheetOpen}
         onClose={() => setPermissionSheetOpen(false)}
-        ariaLabel="Deep Focus permissions and privacy"
+        ariaLabel="Deep Focus universal setup wizard"
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xl font-semibold">How Deep Focus works</h2>
+          <div>
+            <p className="text-[11px] font-semibold tracking-wide text-primary uppercase">
+              Step {wizardStep} of {WIZARD_TOTAL_STEPS}
+            </p>
+            <h2 className="text-xl font-semibold">Deep Focus setup</h2>
+          </div>
           <button
             type="button"
             onClick={() => setPermissionSheetOpen(false)}
-            aria-label="Close permission guide"
+            aria-label="Close setup wizard"
             className="press flex min-h-10 min-w-10 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary"
           >
             <X className="size-4" />
           </button>
         </div>
 
-        <div className="mt-4 space-y-3 text-xs leading-relaxed text-muted-foreground">
-          <div className="rounded-2xl border border-border bg-secondary/40 p-3.5">
-            <p className="font-semibold text-foreground">1. Installed app list (on-device only)</p>
-            <p className="mt-1">
-              Focus queries Android&apos;s launcher apps locally using standard launcher intent
-              visibility so you can choose which distracting apps to pause. Your app list never
-              leaves your phone.
-            </p>
-          </div>
-          <div className="rounded-2xl border border-border bg-secondary/40 p-3.5">
-            <p className="font-semibold text-foreground">
-              2. Accessibility Service (
-              {perms.accessibilityEnabled ? "Enabled" : "Required on Android"})
-            </p>
-            <p className="mt-1">
-              Focus only listens for foreground app window changes while an active Deep Focus timer
-              is running. <strong className="text-foreground">canRetrieveWindowContent</strong> is
-              disabled—Focus cannot read messages, passwords, or screen text, and never blocks
-              calls, Emergency Dialer, or Android Settings.
-            </p>
-          </div>
-          <div className="rounded-2xl border border-border bg-secondary/40 p-3.5">
-            <p className="font-semibold text-foreground">3. Instant user control</p>
-            <p className="mt-1">
-              You can turn off Accessibility access anytime in Android Settings or wipe all local
-              Deep Focus data from this screen.
-            </p>
-          </div>
+        <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+          <div
+            className="h-full rounded-full bg-primary transition-all duration-200"
+            style={{ width: `${Math.round((wizardStep / WIZARD_TOTAL_STEPS) * 100)}%` }}
+          />
         </div>
 
-        <div className="mt-5 space-y-2">
-          {isAndroid && (
-            <>
-              <PillButton
-                onClick={() => {
-                  void requestAccessibilityPermissionNative();
-                }}
-              >
-                {perms.accessibilityEnabled
-                  ? "Open Accessibility Settings"
-                  : "Enable Focus Deep Focus Guard"}
-              </PillButton>
-              {!perms.batteryOptimizationIgnored && (
-                <PillButton
-                  variant="outline"
-                  onClick={() => void openNativeBatteryOptimizationSettings()}
-                >
-                  Allow unrestricted background timer
-                </PillButton>
-              )}
-              <PillButton
-                variant="ghost"
-                onClick={() => {
-                  void f.refreshDeepFocusStatus();
-                  setPermissionSheetOpen(false);
-                }}
-              >
-                Check permission status
-              </PillButton>
-            </>
+        <div className="mt-4 max-h-[55dvh] space-y-3 overflow-y-auto pr-1 text-xs leading-relaxed text-muted-foreground">
+          {wizardStep === 1 && (
+            <div className="rounded-2xl border border-border bg-secondary/40 p-4">
+              <p className="text-sm font-semibold text-foreground">Welcome to Deep Focus</p>
+              <p className="mt-1.5">
+                Deep Focus works on Android 10–16+ devices using standard Android system APIs. When
+                you open a selected distracting app during an active focus block, Focus gently
+                displays a focus return screen instead.
+              </p>
+              <p className="mt-2">
+                Phone calls, Emergency Dialer, your home launcher, keyboards, and Android Settings
+                always remain reachable.
+              </p>
+            </div>
           )}
-          {!isAndroid && (
-            <PillButton variant="outline" onClick={() => setPermissionSheetOpen(false)}>
-              Got it
+
+          {wizardStep === 2 && (
+            <div className="rounded-2xl border border-border bg-secondary/40 p-4">
+              <p className="text-sm font-semibold text-foreground">
+                Local App Discovery ({perms.appVisibilityReady ? "Available" : "Check visibility"})
+              </p>
+              <p className="mt-1.5">
+                Focus uses standard <code className="text-foreground">MAIN/LAUNCHER</code> Android
+                intent visibility to list your launchable apps locally—your app list stays private
+                on this device and is never uploaded.
+              </p>
+              {isAndroid && (
+                <button
+                  type="button"
+                  onClick={() => void f.refreshInstalledApps()}
+                  className="press mt-3 min-h-11 rounded-full border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground"
+                >
+                  Verify installed apps ({f.deepFocusInstalledApps.length} found)
+                </button>
+              )}
+            </div>
+          )}
+
+          {wizardStep === 3 && (
+            <div className="rounded-2xl border border-border bg-secondary/40 p-4">
+              <p className="text-sm font-semibold text-foreground">
+                Accessibility API Prominent Disclosure
+              </p>
+              <p className="mt-1.5">
+                Focus requests the optional Android Accessibility Service solely to observe{" "}
+                <strong className="text-foreground">TYPE_WINDOW_STATE_CHANGED</strong> foreground
+                app transitions while your focus timer is actively running.
+              </p>
+              <ul className="mt-2 list-inside list-disc space-y-1">
+                <li>
+                  <strong className="text-foreground">canRetrieveWindowContent</strong> is
+                  disabled—Focus cannot read messages, screen text, passwords, or taps.
+                </li>
+                <li>No telemetry, contacts, or app lists ever leave your device.</li>
+                <li>You can disable this service anytime in Android Accessibility Settings.</li>
+              </ul>
+              <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2 text-xs text-foreground">
+                <input
+                  type="checkbox"
+                  checked={accessibilityDisclosureAccepted}
+                  onChange={(e) => setAccessibilityDisclosureAccepted(e.target.checked)}
+                  className="size-4 accent-primary"
+                />
+                <span>
+                  I understand and consent to foreground app window detection for blocking.
+                </span>
+              </label>
+            </div>
+          )}
+
+          {wizardStep === 4 && (
+            <div className="rounded-2xl border border-border bg-secondary/40 p-4">
+              <p className="text-sm font-semibold text-foreground">
+                Android 13+ Restricted Settings Unlock
+              </p>
+              <p className="mt-1.5">
+                On Android 13, 14, 15, and 16+, APKs installed outside Google Play show a{" "}
+                <strong className="text-foreground">&ldquo;Restricted setting&rdquo;</strong> dialog
+                on Accessibility switches until explicitly unlocked:
+              </p>
+              <ol className="mt-2 list-inside list-decimal space-y-1">
+                <li>
+                  Tap <strong className="text-foreground">Open App Info</strong>.
+                </li>
+                <li>
+                  Tap the <strong className="text-foreground">3-dot menu (⋮)</strong> in the top
+                  corner → <strong className="text-foreground">Allow restricted settings</strong>.
+                </li>
+              </ol>
+              {isAndroid && (
+                <button
+                  type="button"
+                  onClick={() => void openAppDetailsSettingsNative()}
+                  className="press mt-3 min-h-11 rounded-full bg-ink px-4 py-2 text-xs font-semibold text-ink-foreground"
+                >
+                  Open App Info
+                </button>
+              )}
+            </div>
+          )}
+
+          {wizardStep === 5 && (
+            <div className="rounded-2xl border border-border bg-secondary/40 p-4">
+              <p className="text-sm font-semibold text-foreground">
+                Enable Focus Deep Focus App Guard
+              </p>
+              <p className="mt-1.5">
+                Open Android Accessibility Settings, select{" "}
+                <strong className="text-foreground">Focus Deep Focus App Guard</strong> (often under{" "}
+                <em>Downloaded apps</em>), and switch it{" "}
+                <strong className="text-foreground">On</strong>.
+              </p>
+              {isAndroid && (
+                <button
+                  type="button"
+                  disabled={!accessibilityDisclosureAccepted && !perms.accessibilityEnabled}
+                  onClick={() => void openAccessibilitySettingsNative()}
+                  className="press mt-3 min-h-11 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-45"
+                >
+                  Open Accessibility Settings
+                </button>
+              )}
+              {!accessibilityDisclosureAccepted && !perms.accessibilityEnabled && (
+                <p className="mt-2 text-[11px] text-coral">
+                  Please acknowledge the disclosure on Step 3 before opening Accessibility Settings.
+                </p>
+              )}
+            </div>
+          )}
+
+          {wizardStep === 6 && (
+            <div className="rounded-2xl border border-border bg-secondary/40 p-4">
+              <p className="text-sm font-semibold text-foreground">Verify Service Connection</p>
+              <div className="mt-2 space-y-1.5">
+                <p>
+                  Accessibility permission:{" "}
+                  <strong className={perms.accessibilityEnabled ? "text-primary" : "text-coral"}>
+                    {perms.accessibilityEnabled ? "Enabled" : "Disabled"}
+                  </strong>
+                </p>
+                <p>
+                  Service connection:{" "}
+                  <strong className={perms.serviceConnected ? "text-primary" : "text-coral"}>
+                    {perms.serviceConnected ? "Connected" : "Disconnected"}
+                  </strong>
+                </p>
+              </div>
+              <p className="mt-2">
+                If permission is Enabled but connection is Disconnected, toggle Focus Deep Focus App
+                Guard off and back on inside Accessibility Settings, then tap Re-check.
+              </p>
+              {isAndroid && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void f.refreshDeepFocusStatus()}
+                    className="press min-h-11 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground"
+                  >
+                    Re-check connection
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void openAccessibilitySettingsNative()}
+                    className="press min-h-11 rounded-full border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground"
+                  >
+                    Accessibility Settings
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {wizardStep === 7 && (
+            <div className="rounded-2xl border border-border bg-secondary/40 p-4">
+              <p className="text-sm font-semibold text-foreground">
+                Usage Access (Optional OEM Fallback)
+              </p>
+              <p className="mt-1.5">
+                Status:{" "}
+                <strong className="text-foreground">
+                  {perms.usageAccessGranted ? "Granted" : "Not enabled"}
+                </strong>
+                . Usage Access is optional—Focus only polls foreground events if Accessibility
+                Service disconnects on a restrictive OEM build.
+              </p>
+              {isAndroid && (
+                <button
+                  type="button"
+                  onClick={() => void requestUsageAccessNative()}
+                  className="press mt-3 min-h-11 rounded-full border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground"
+                >
+                  Open Usage Access Settings
+                </button>
+              )}
+            </div>
+          )}
+
+          {wizardStep === 8 && (
+            <div className="rounded-2xl border border-border bg-secondary/40 p-4">
+              <p className="text-sm font-semibold text-foreground">
+                Background Timers, Notifications &amp; Alarms
+              </p>
+              <p className="mt-1.5">
+                Focus uses standard Foreground Service timers and AlarmManager scheduling. Some
+                devices limit background alarms unless notifications and unrestricted battery usage
+                are enabled (optional user choice):
+              </p>
+              {isAndroid && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {!notificationsGranted && (
+                    <button
+                      type="button"
+                      onClick={() => void openNativeNotificationSettings()}
+                      className="press min-h-11 rounded-full border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground"
+                    >
+                      Notification settings
+                    </button>
+                  )}
+                  {!perms.batteryOptimizationIgnored && (
+                    <button
+                      type="button"
+                      onClick={() => void openNativeBatteryOptimizationSettings()}
+                      className="press min-h-11 rounded-full border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground"
+                    >
+                      Battery optimization settings
+                    </button>
+                  )}
+                  {!exactAlarmGranted && (
+                    <button
+                      type="button"
+                      onClick={() => void openExactAlarmSettingsNative()}
+                      className="press min-h-11 rounded-full border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground"
+                    >
+                      Exact alarm settings
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {wizardStep === 9 && (
+            <div className="rounded-2xl border border-border bg-secondary/40 p-4">
+              <p className="text-sm font-semibold text-foreground">
+                App Selection ({cfg.selectedPackages.length} selected)
+              </p>
+              <p className="mt-1.5">
+                {cfg.selectedPackages.length > 0
+                  ? `${cfg.selectedPackages.length} app${cfg.selectedPackages.length === 1 ? "" : "s"} currently selected to block when your focus timer runs.`
+                  : "No apps selected yet. After closing this wizard, pick the distracting apps you want blocked below."}
+              </p>
+            </div>
+          )}
+
+          {wizardStep === 10 && (
+            <div className="rounded-2xl border border-border bg-secondary/40 p-4">
+              <p className="text-sm font-semibold text-foreground">
+                Lock Policy: {formatLockPolicyLabel(cfg.lockPolicy)}
+              </p>
+              <p className="mt-1.5">
+                {formatLockPolicyDescription(cfg.lockPolicy, cfg.customConfig)} Strict Mode always
+                keeps Emergency Dialer, Phone, Settings, and a 5-second emergency hold accessible.
+              </p>
+            </div>
+          )}
+
+          {wizardStep === 11 && (
+            <div className="rounded-2xl border border-border bg-secondary/40 p-4">
+              <p className="text-sm font-semibold text-foreground">
+                Final Readiness: {overallReadinessLabel}
+              </p>
+              <ul className="mt-2 space-y-1">
+                <li>App discovery: {perms.appVisibilityReady ? "Available" : "Unavailable"}</li>
+                <li>
+                  Live guard:{" "}
+                  {liveCapable
+                    ? perms.serviceConnected
+                      ? "Accessibility connected"
+                      : "Usage Access fallback"
+                    : "Not connected yet"}
+                </li>
+                <li>Selected apps: {cfg.selectedPackages.length}</li>
+                <li>Lock policy: {formatLockPolicyLabel(cfg.lockPolicy)}</li>
+              </ul>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-5 flex flex-wrap gap-2">
+          {wizardStep > 1 && (
+            <button
+              type="button"
+              onClick={() => setWizardStep((s) => Math.max(1, s - 1))}
+              className="press min-h-12 flex-1 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground"
+            >
+              Back
+            </button>
+          )}
+          {wizardStep < WIZARD_TOTAL_STEPS ? (
+            <PillButton
+              className="flex-1"
+              onClick={() => setWizardStep((s) => Math.min(WIZARD_TOTAL_STEPS, s + 1))}
+            >
+              Next step
+            </PillButton>
+          ) : (
+            <PillButton
+              className="flex-1"
+              onClick={() => {
+                void f.refreshDeepFocusStatus();
+                void f.refreshInstalledApps();
+                setPermissionSheetOpen(false);
+              }}
+            >
+              Done
             </PillButton>
           )}
         </div>

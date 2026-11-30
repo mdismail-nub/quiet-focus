@@ -5,5 +5,5 @@
     android:accessibilityFlags="flagDefault"
     android:canRetrieveWindowContent="false"
     android:description="@string/deep_focus_accessibility_description"
-    android:notificationTimeout="120"
+    android:notificationTimeout="50"
     android:settingsActivity="dev.mdismail.quietfocus.MainActivity" />

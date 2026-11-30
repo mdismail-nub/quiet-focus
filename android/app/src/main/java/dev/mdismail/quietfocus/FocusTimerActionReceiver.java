@@ -30,7 +30,28 @@ public class FocusTimerActionReceiver extends BroadcastReceiver {
         } else if (ACTION_STOP.equals(action)) {
             if (DeepFocusManager.shouldHideNotificationControls(context)) return;
             serviceIntent.setAction(FocusTimerService.ACTION_STOP);
-            context.startService(serviceIntent);
+            try {
+                context.startService(serviceIntent);
+            } catch (RuntimeException ex) {
+                // Service may not be running in background on Android 8+
+                FocusTimerService.cancelCompletionAlarm(context);
+                int focusMinutes = FocusNativeState.getFocusMinutes(context);
+                FocusNativeState.saveTimerState(
+                    context,
+                    "idle",
+                    "focus",
+                    "",
+                    FocusNativeState.getLabel(context),
+                    focusMinutes,
+                    focusMinutes,
+                    0L,
+                    0L,
+                    focusMinutes * 60000L,
+                    FocusNativeState.getScheduleVersion(context) + 1
+                );
+                DeepFocusManager.onTimerStoppedOrAbandoned(context);
+                FocusWidgetHelper.updateAllWidgets(context);
+            }
         } else if (ACTION_QUICK_START.equals(action)) {
             if ("running".equals(FocusNativeState.getStatus(context))) {
                 return;
@@ -58,10 +79,15 @@ public class FocusTimerActionReceiver extends BroadcastReceiver {
     }
 
     private static void startServiceCompat(Context context, Intent serviceIntent) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            ContextCompat.startForegroundService(context, serviceIntent);
-        } else {
-            context.startService(serviceIntent);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ContextCompat.startForegroundService(context, serviceIntent);
+            } else {
+                context.startService(serviceIntent);
+            }
+        } catch (RuntimeException ignored) {
+            // Android 12–16 background FGS restriction fallback
+            FocusWidgetHelper.updateAllWidgets(context);
         }
     }
 }

@@ -104,7 +104,23 @@ interface FocusNativePluginInterface {
 const FocusNative = registerPlugin<FocusNativePluginInterface>("FocusNative");
 
 interface DeepFocusNativePluginInterface {
-  getInstalledApps(opts?: { includeIcons?: boolean }): Promise<{ apps: InstalledAppInfo[] }>;
+  isNativeAndroid(): Promise<{
+    isNative: boolean;
+    platform: string;
+    packageName?: string;
+    sdkInt?: number;
+    androidVersionName?: string;
+    manufacturer?: string;
+    canPinWidgets?: boolean;
+    exactAlarmGranted?: boolean;
+    pluginReady?: boolean;
+  }>;
+  getInstalledApps(opts?: { includeIcons?: boolean }): Promise<{
+    apps: InstalledAppInfo[];
+    available?: boolean;
+    count?: number;
+    error?: string;
+  }>;
   getSelectedApps(): Promise<{ packages: string[] }>;
   saveSelectedApps(opts: { packages: string[] }): Promise<{ packages: string[] }>;
   setDeepFocusEnabled(opts: { enabled: boolean }): Promise<DeepFocusNativeStatusSnapshot>;
@@ -119,8 +135,22 @@ interface DeepFocusNativePluginInterface {
   }): Promise<{ profiles: DeepFocusProfile[] }>;
   deleteProfile(opts: { profileId: string }): Promise<{ profiles: DeepFocusProfile[] }>;
   requestUsageAccess(): Promise<void>;
+  openAccessibilitySettings(): Promise<void>;
   requestAccessibilityPermission(): Promise<void>;
+  openAppDetailsSettings(): Promise<void>;
+  openExactAlarmSettings(): Promise<void>;
+  checkPermissions(): Promise<DeepFocusPermissions>;
   checkDeepFocusPermissions(): Promise<DeepFocusPermissions>;
+  startBlocking(opts: {
+    sessionId: string;
+    label: string;
+    minutes: number;
+    startedAt: number;
+    endAt: number;
+    lockPolicy?: LockPolicy;
+    customConfig?: CustomLockPolicyConfig;
+    packages?: string[];
+  }): Promise<DeepFocusNativeStatusSnapshot>;
   startDeepFocus(opts: {
     sessionId: string;
     label: string;
@@ -131,19 +161,27 @@ interface DeepFocusNativePluginInterface {
     customConfig?: CustomLockPolicyConfig;
     packages?: string[];
   }): Promise<DeepFocusNativeStatusSnapshot>;
+  pauseBlocking(opts: { leftMs: number }): Promise<DeepFocusNativeStatusSnapshot>;
   pauseDeepFocus(opts: { leftMs: number }): Promise<DeepFocusNativeStatusSnapshot>;
+  resumeBlocking(opts: { endAt: number; leftMs: number }): Promise<DeepFocusNativeStatusSnapshot>;
   resumeDeepFocus(opts: { endAt: number; leftMs: number }): Promise<DeepFocusNativeStatusSnapshot>;
+  stopBlocking(opts: {
+    completed?: boolean;
+    abandoned?: boolean;
+    strictEmergency?: boolean;
+  }): Promise<DeepFocusNativeStatusSnapshot>;
   stopDeepFocus(opts: {
     completed?: boolean;
     abandoned?: boolean;
     strictEmergency?: boolean;
   }): Promise<DeepFocusNativeStatusSnapshot>;
   emergencyExitDeepFocus(): Promise<DeepFocusNativeStatusSnapshot>;
+  getBlockingStatus(): Promise<DeepFocusNativeStatusSnapshot>;
   getDeepFocusStatus(): Promise<DeepFocusNativeStatusSnapshot>;
   getDeepFocusStats(): Promise<DeepFocusStats>;
   clearDeepFocusData(): Promise<DeepFocusNativeStatusSnapshot>;
   addListener(
-    eventName: "deepFocusStatusChanged" | "deepFocusAttemptBlocked",
+    eventName: "deepFocusStatusChanged" | "deepFocusAttemptBlocked" | "deepFocusBlockingTriggered",
     listenerFunc: (data: Record<string, unknown>) => void,
   ): Promise<{ remove: () => Promise<void> }>;
 }
@@ -166,22 +204,88 @@ const ACTION_TYPE_MOTIVATION = "quiet_focus_motivation";
 let cachedNativePermission: NotificationPermissionState = "default";
 let channelsInitialized = false;
 let splashHidden = false;
+let verifiedNativeAndroid: boolean | null = null;
+
+type CapacitorWindowLike = Window & {
+  androidBridge?: unknown;
+  Capacitor?: {
+    isNativePlatform?: () => boolean;
+    getPlatform?: () => string;
+    isPluginAvailable?: (name: string) => boolean;
+  };
+};
+
+export function resetNativeAndroidBridgeCache(): void {
+  verifiedNativeAndroid = null;
+}
 
 export function isCapacitorNative(): boolean {
   if (typeof window === "undefined") return false;
+  if (verifiedNativeAndroid === true) return true;
+  const win = window as CapacitorWindowLike;
   try {
-    return Capacitor.isNativePlatform();
+    if (Capacitor.isNativePlatform()) return true;
+    if (win.Capacitor?.isNativePlatform?.()) return true;
+    if (typeof win.androidBridge !== "undefined") return true;
+    return false;
+  } catch {
+    return typeof win.androidBridge !== "undefined";
+  }
+}
+
+export function isCapacitorAndroid(): boolean {
+  if (typeof window === "undefined") return false;
+  if (verifiedNativeAndroid === true) return true;
+  const win = window as CapacitorWindowLike;
+  try {
+    const platform = Capacitor.getPlatform();
+    const globalPlatform = win.Capacitor?.getPlatform?.();
+    if (
+      (Capacitor.isNativePlatform() || win.Capacitor?.isNativePlatform?.()) &&
+      (platform === "android" || globalPlatform === "android")
+    ) {
+      return true;
+    }
+    if (
+      typeof win.androidBridge !== "undefined" &&
+      (platform === "android" ||
+        globalPlatform === "android" ||
+        Capacitor.isPluginAvailable("DeepFocus") ||
+        Capacitor.isPluginAvailable("FocusNative"))
+    ) {
+      return true;
+    }
+    return false;
   } catch {
     return false;
   }
 }
 
-export function isCapacitorAndroid(): boolean {
-  if (!isCapacitorNative()) return false;
-  try {
-    return Capacitor.getPlatform() === "android";
-  } catch {
+export async function verifyNativeAndroidBridge(): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  if (verifiedNativeAndroid !== null) return verifiedNativeAndroid;
+
+  const win = window as CapacitorWindowLike;
+  const mayHaveAndroidBridge =
+    isCapacitorAndroid() ||
+    typeof win.androidBridge !== "undefined" ||
+    Capacitor.isPluginAvailable("DeepFocus") ||
+    Capacitor.isPluginAvailable("FocusNative");
+
+  if (!mayHaveAndroidBridge) {
+    verifiedNativeAndroid = false;
     return false;
+  }
+
+  try {
+    const res = await DeepFocusNative.isNativeAndroid();
+    const ok = Boolean(res?.isNative && res?.platform === "android");
+    verifiedNativeAndroid = ok || isCapacitorAndroid();
+    return verifiedNativeAndroid;
+  } catch {
+    const fallback = isCapacitorAndroid();
+    verifiedNativeAndroid = fallback;
+    return fallback;
   }
 }
 
@@ -839,12 +943,22 @@ export async function openNativeBatteryOptimizationSettings(): Promise<void> {
   }
 }
 
-export async function getInstalledAppsNative(includeIcons = true): Promise<InstalledAppInfo[]> {
-  if (!isCapacitorAndroid()) return [];
+export interface InstalledAppsFetchResult {
+  apps: InstalledAppInfo[];
+  available: boolean;
+  error?: string;
+}
+
+export async function fetchInstalledAppsNative(
+  includeIcons = true,
+): Promise<InstalledAppsFetchResult> {
+  if (!isCapacitorAndroid()) {
+    return { apps: [], available: false, error: "Android runtime unavailable" };
+  }
   try {
     const res = await DeepFocusNative.getInstalledApps({ includeIcons });
     const rawApps = Array.isArray(res?.apps) ? res.apps : [];
-    return rawApps
+    const apps = rawApps
       .filter((a) => Boolean(a && typeof a.packageName === "string" && a.packageName.trim()))
       .map((a) => ({
         packageName: a.packageName.trim(),
@@ -852,9 +966,21 @@ export async function getInstalledAppsNative(includeIcons = true): Promise<Insta
         category: sanitizeAppCategory(a.category),
         ...(typeof a.iconBase64 === "string" && a.iconBase64 ? { iconBase64: a.iconBase64 } : {}),
       }));
-  } catch {
-    return [];
+    const available = res?.available !== undefined ? Boolean(res.available) : apps.length > 0;
+    const error = typeof res?.error === "string" && res.error.trim() ? res.error.trim() : undefined;
+    return { apps, available, ...(error ? { error } : {}) };
+  } catch (err) {
+    return {
+      apps: [],
+      available: false,
+      error: err instanceof Error ? err.message : "Failed to load installed apps from Android",
+    };
   }
+}
+
+export async function getInstalledAppsNative(includeIcons = true): Promise<InstalledAppInfo[]> {
+  const result = await fetchInstalledAppsNative(includeIcons);
+  return result.apps;
 }
 
 export async function getSelectedAppsNative(): Promise<string[] | null> {
@@ -927,21 +1053,51 @@ export async function requestUsageAccessNative(): Promise<void> {
   }
 }
 
-export async function requestAccessibilityPermissionNative(): Promise<void> {
+export async function openAccessibilitySettingsNative(): Promise<void> {
   if (!isCapacitorAndroid()) return;
   try {
-    await DeepFocusNative.requestAccessibilityPermission();
+    await DeepFocusNative.openAccessibilitySettings();
   } catch {
-    // Ignore
+    try {
+      await DeepFocusNative.requestAccessibilityPermission();
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+export async function requestAccessibilityPermissionNative(): Promise<void> {
+  await openAccessibilitySettingsNative();
+}
+
+export async function openAppDetailsSettingsNative(): Promise<void> {
+  if (!isCapacitorAndroid()) return;
+  try {
+    await DeepFocusNative.openAppDetailsSettings();
+  } catch {
+    // Ignore on unsupported runtimes
+  }
+}
+
+export async function openExactAlarmSettingsNative(): Promise<void> {
+  if (!isCapacitorAndroid()) return;
+  try {
+    await DeepFocusNative.openExactAlarmSettings();
+  } catch {
+    // Ignore on unsupported runtimes
   }
 }
 
 export async function checkDeepFocusPermissionsNative(): Promise<DeepFocusPermissions> {
   if (!isCapacitorAndroid()) return createDefaultDeepFocusPermissions();
   try {
-    return await DeepFocusNative.checkDeepFocusPermissions();
+    return await DeepFocusNative.checkPermissions();
   } catch {
-    return createDefaultDeepFocusPermissions();
+    try {
+      return await DeepFocusNative.checkDeepFocusPermissions();
+    } catch {
+      return createDefaultDeepFocusPermissions();
+    }
   }
 }
 
@@ -957,27 +1113,39 @@ export async function startDeepFocusNative(opts: {
 }): Promise<DeepFocusNativeStatusSnapshot | null> {
   if (!isCapacitorAndroid()) return null;
   try {
-    return await DeepFocusNative.startDeepFocus(opts);
+    return await DeepFocusNative.startBlocking(opts);
   } catch {
-    return null;
+    try {
+      return await DeepFocusNative.startDeepFocus(opts);
+    } catch {
+      return null;
+    }
   }
 }
 
 export async function pauseDeepFocusNative(leftMs: number): Promise<void> {
   if (!isCapacitorAndroid()) return;
   try {
-    await DeepFocusNative.pauseDeepFocus({ leftMs });
+    await DeepFocusNative.pauseBlocking({ leftMs });
   } catch {
-    // Ignore
+    try {
+      await DeepFocusNative.pauseDeepFocus({ leftMs });
+    } catch {
+      // Ignore
+    }
   }
 }
 
 export async function resumeDeepFocusNative(endAt: number, leftMs: number): Promise<void> {
   if (!isCapacitorAndroid()) return;
   try {
-    await DeepFocusNative.resumeDeepFocus({ endAt, leftMs });
+    await DeepFocusNative.resumeBlocking({ endAt, leftMs });
   } catch {
-    // Ignore
+    try {
+      await DeepFocusNative.resumeDeepFocus({ endAt, leftMs });
+    } catch {
+      // Ignore
+    }
   }
 }
 
@@ -988,9 +1156,13 @@ export async function stopDeepFocusNative(opts: {
 }): Promise<DeepFocusNativeStatusSnapshot | null> {
   if (!isCapacitorAndroid()) return null;
   try {
-    return await DeepFocusNative.stopDeepFocus(opts);
+    return await DeepFocusNative.stopBlocking(opts);
   } catch {
-    return null;
+    try {
+      return await DeepFocusNative.stopDeepFocus(opts);
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -1006,9 +1178,13 @@ export async function emergencyExitDeepFocusNative(): Promise<DeepFocusNativeSta
 export async function getDeepFocusStatusNative(): Promise<DeepFocusNativeStatusSnapshot | null> {
   if (!isCapacitorAndroid()) return null;
   try {
-    return await DeepFocusNative.getDeepFocusStatus();
+    return await DeepFocusNative.getBlockingStatus();
   } catch {
-    return null;
+    try {
+      return await DeepFocusNative.getDeepFocusStatus();
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -1049,7 +1225,7 @@ export async function registerDeepFocusListeners(handlers: {
       removers.push(() => h1.remove());
     }
     if (handlers.onAttemptBlocked) {
-      const h2 = await DeepFocusNative.addListener("deepFocusAttemptBlocked", (data) => {
+      const handler = (data: Record<string, unknown>) => {
         handlers.onAttemptBlocked?.(
           data as unknown as {
             packageName: string;
@@ -1058,8 +1234,11 @@ export async function registerDeepFocusListeners(handlers: {
             timestamp: number;
           },
         );
-      });
+      };
+      const h2 = await DeepFocusNative.addListener("deepFocusAttemptBlocked", handler);
       removers.push(() => h2.remove());
+      const h3 = await DeepFocusNative.addListener("deepFocusBlockingTriggered", handler);
+      removers.push(() => h3.remove());
     }
   } catch {
     // Ignore listener setup errors

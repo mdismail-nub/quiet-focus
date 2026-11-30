@@ -93,9 +93,9 @@ import {
   clearDeepFocusDataNative,
   deleteDeepFocusProfileNative,
   emergencyExitDeepFocusNative,
+  fetchInstalledAppsNative,
   getDeepFocusStatsNative,
   getDeepFocusStatusNative,
-  getInstalledAppsNative,
   pauseDeepFocusNative,
   registerDeepFocusListeners,
   resumeDeepFocusNative,
@@ -105,6 +105,7 @@ import {
   setDeepFocusEnabledNative,
   startDeepFocusNative,
   stopDeepFocusNative,
+  verifyNativeAndroidBridge,
 } from "./capacitor-native";
 import { sanitizeWidgetStyle, type WidgetStyle } from "./widgets";
 import {
@@ -322,11 +323,14 @@ type Ctx = {
   replayOnboarding: () => void;
   exportDataJson: () => string;
   // Deep Focus app blocking
+  isNativeAndroidRuntime: boolean;
   deepFocusConfig: DeepFocusConfig;
   deepFocusPermissions: DeepFocusPermissions;
   deepFocusStats: DeepFocusStats;
   deepFocusInstalledApps: InstalledAppInfo[];
   deepFocusLoadingApps: boolean;
+  deepFocusAppDiscoveryAvailable: boolean;
+  deepFocusAppDiscoveryError: string | null;
   deepFocusBlockingNow: boolean;
   deepFocusRevokedMidSession: boolean;
   deepFocusStrictLockActive: boolean;
@@ -400,6 +404,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const [onboardingCompleted, setOnboardingCompleted] = useState(true);
 
   // Deep Focus app blocking state (deterministic SSR defaults)
+  const [isNativeAndroidRuntime, setIsNativeAndroidRuntime] = useState(false);
   const [deepFocusConfig, setDeepFocusConfig] = useState<DeepFocusConfig>(
     createDefaultDeepFocusConfig,
   );
@@ -409,6 +414,8 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const [deepFocusStats, setDeepFocusStats] = useState<DeepFocusStats>(createDefaultDeepFocusStats);
   const [deepFocusInstalledApps, setDeepFocusInstalledApps] = useState<InstalledAppInfo[]>([]);
   const [deepFocusLoadingApps, setDeepFocusLoadingApps] = useState(false);
+  const [deepFocusAppDiscoveryAvailable, setDeepFocusAppDiscoveryAvailable] = useState(true);
+  const [deepFocusAppDiscoveryError, setDeepFocusAppDiscoveryError] = useState<string | null>(null);
   const [deepFocusBlockingNow, setDeepFocusBlockingNow] = useState(false);
   const [deepFocusRevokedMidSession, setDeepFocusRevokedMidSession] = useState(false);
 
@@ -428,6 +435,8 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   achievementUnlocksRef.current = achievementUnlocks;
   const syncingRef = useRef(false);
   const wasOfflineOrPendingRef = useRef(false);
+  const isNativeAndroidRuntimeRef = useRef(isNativeAndroidRuntime);
+  isNativeAndroidRuntimeRef.current = isNativeAndroidRuntime;
   const deepFocusConfigRef = useRef(deepFocusConfig);
   deepFocusConfigRef.current = deepFocusConfig;
   const deepFocusPermissionsRef = useRef(deepFocusPermissions);
@@ -495,12 +504,25 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     );
     setDeepFocusStats(storedDfStats);
 
-    if (isCapacitorNative()) {
-      void hideNativeSplashScreen();
-      void refreshPermissionState().then((perm) => {
-        if (active) setNotificationPermission(perm);
-      });
+    const syncAndroid = isCapacitorAndroid();
+    if (syncAndroid) {
+      isNativeAndroidRuntimeRef.current = true;
+      setIsNativeAndroidRuntime(true);
     }
+
+    void verifyNativeAndroidBridge().then((verified) => {
+      if (!active) return;
+      if (verified) {
+        isNativeAndroidRuntimeRef.current = true;
+        setIsNativeAndroidRuntime(true);
+      }
+      if (verified || isCapacitorNative()) {
+        void hideNativeSplashScreen();
+        void refreshPermissionState().then((perm) => {
+          if (active) setNotificationPermission(perm);
+        });
+      }
+    });
 
     void loadNotificationRecord()
       .then((rec) => {
@@ -579,6 +601,12 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
   const applyNativeDeepFocusSnapshot = useCallback((snapshot: DeepFocusNativeStatusSnapshot) => {
     setDeepFocusPermissions(snapshot.permissions);
+    setDeepFocusAppDiscoveryAvailable(snapshot.permissions.appVisibilityReady);
+    setDeepFocusAppDiscoveryError(
+      snapshot.permissions.appVisibilityError?.trim()
+        ? snapshot.permissions.appVisibilityError.trim()
+        : null,
+    );
     setDeepFocusStats(sanitizeDeepFocusStats(snapshot.stats));
     setDeepFocusBlockingNow(Boolean(snapshot.blockingNow));
     setDeepFocusRevokedMidSession(Boolean(snapshot.permissionRevokedMidSession));
@@ -597,12 +625,16 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshDeepFocusStatus = useCallback(async () => {
-    if (!isCapacitorAndroid()) return;
+    if (!(isNativeAndroidRuntimeRef.current || isCapacitorAndroid())) return;
     const [status, perms] = await Promise.all([
       getDeepFocusStatusNative(),
       checkDeepFocusPermissionsNative(),
     ]);
     setDeepFocusPermissions(perms);
+    setDeepFocusAppDiscoveryAvailable(perms.appVisibilityReady);
+    setDeepFocusAppDiscoveryError(
+      perms.appVisibilityError?.trim() ? perms.appVisibilityError.trim() : null,
+    );
     if (status) {
       applyNativeDeepFocusSnapshot(status);
     } else {
@@ -612,21 +644,23 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   }, [applyNativeDeepFocusSnapshot]);
 
   const refreshInstalledApps = useCallback(async () => {
-    if (!isCapacitorAndroid()) {
+    if (!(isNativeAndroidRuntimeRef.current || isCapacitorAndroid())) {
       setDeepFocusInstalledApps([]);
       return;
     }
     setDeepFocusLoadingApps(true);
     try {
-      const apps = await getInstalledAppsNative(true);
-      setDeepFocusInstalledApps(apps);
+      const res = await fetchInstalledAppsNative(true);
+      setDeepFocusInstalledApps(res.apps);
+      setDeepFocusAppDiscoveryAvailable(res.available);
+      setDeepFocusAppDiscoveryError(res.error ?? null);
     } finally {
       setDeepFocusLoadingApps(false);
     }
   }, []);
 
   useEffect(() => {
-    if (!ready || !isCapacitorAndroid()) return;
+    if (!ready || !(isNativeAndroidRuntime || isCapacitorAndroid())) return;
     let active = true;
     void refreshDeepFocusStatus();
     let unsub: (() => void) | undefined;
@@ -644,7 +678,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       active = false;
       unsub?.();
     };
-  }, [ready, applyNativeDeepFocusSnapshot, refreshDeepFocusStatus]);
+  }, [ready, isNativeAndroidRuntime, applyNativeDeepFocusSnapshot, refreshDeepFocusStatus]);
 
   // App Light / Dark theme + native Android status bar styling
   useEffect(() => {
@@ -849,7 +883,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   );
 
   const reconcileWithNativeTimerState = useCallback(async () => {
-    if (!isCapacitorAndroid()) return;
+    if (!(isNativeAndroidRuntimeRef.current || isCapacitorAndroid())) return;
     const nativeState = await getNativeTimerState();
     if (!nativeState) return;
 
@@ -1004,7 +1038,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         wasOfflineOrPendingRef.current = true;
         return;
       }
-      if (isCapacitorNative()) {
+      if (isCapacitorNative() || isNativeAndroidRuntimeRef.current) {
         void reconcileWithNativeTimerState();
       }
       const rec = await loadNotificationRecord().catch(() => null);
@@ -1035,12 +1069,12 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
         setNow(Date.now());
-        if (isCapacitorNative()) {
+        if (isCapacitorNative() || isNativeAndroidRuntimeRef.current) {
           void reconcileWithNativeTimerState();
           void refreshPermissionState().then((perm) => {
             if (active) setNotificationPermission(perm);
           });
-          if (isCapacitorAndroid()) {
+          if (isNativeAndroidRuntimeRef.current || isCapacitorAndroid()) {
             void refreshDeepFocusStatus();
           }
         } else {
@@ -1054,7 +1088,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     document.addEventListener("visibilitychange", onVisibility);
 
     let removeNativeAppListener: (() => void) | undefined;
-    if (isCapacitorNative()) {
+    if (isCapacitorNative() || isNativeAndroidRuntimeRef.current) {
       void registerNativeAppLifecycle({
         onResume: () => {
           setNow(Date.now());
@@ -1062,7 +1096,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           void refreshPermissionState().then((perm) => {
             if (active) setNotificationPermission(perm);
           });
-          if (isCapacitorAndroid()) {
+          if (isNativeAndroidRuntimeRef.current || isCapacitorAndroid()) {
             void refreshDeepFocusStatus();
           }
           void probeAndSync();
@@ -1088,6 +1122,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     };
   }, [
     ready,
+    isNativeAndroidRuntime,
     triggerSync,
     serverOnline,
     syncNotificationPrefsNow,
@@ -1210,7 +1245,8 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     }
 
     void closeAppNotificationsByTag("focus-active-session");
-    if (isCapacitorAndroid()) {
+    const isAndroidRuntime = isNativeAndroidRuntimeRef.current || isCapacitorAndroid();
+    if (isAndroidRuntime) {
       void markNativeCompletionNotified(activeSessionId);
       void stopNativeTimerService({
         focusMinutes: timer.focusMinutes,
@@ -1230,7 +1266,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       timerRef.current = nextIdle;
       setTimer(nextIdle);
       if (
-        !isCapacitorAndroid() &&
+        !isAndroidRuntime &&
         ((np.enabled && np.breakReminders && perm === "granted") || st.notify)
       ) {
         void showAppNotification(
@@ -1241,7 +1277,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           }),
         );
       }
-      if (!isCapacitorAndroid()) {
+      if (!isAndroidRuntime) {
         void cancelSessionScheduleOnServer({
           sessionId: activeSessionId,
           nextStatus: "idle",
@@ -1265,7 +1301,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     setTimer(completedTimer);
 
     if (
-      !isCapacitorAndroid() &&
+      !isAndroidRuntime &&
       ((np.enabled && np.sessionCompletion && perm === "granted") || st.notify)
     ) {
       void showAppNotification(
@@ -1277,7 +1313,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         }),
       );
     }
-    if (!isCapacitorAndroid()) {
+    if (!isAndroidRuntime) {
       void cancelSessionScheduleOnServer({
         sessionId: activeSessionId,
         nextStatus: "idle",
@@ -1567,7 +1603,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       scheduleVersion,
     }));
 
-    if (isCapacitorAndroid()) {
+    if (isNativeAndroidRuntimeRef.current || isCapacitorAndroid()) {
       void startNativeTimerService({
         kind: "focus",
         sessionId,
@@ -1668,7 +1704,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       scheduleVersion,
     }));
 
-    if (isCapacitorAndroid()) {
+    if (isNativeAndroidRuntimeRef.current || isCapacitorAndroid()) {
       void startNativeTimerService({
         kind: "break",
         sessionId,
@@ -1708,11 +1744,12 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const pause = useCallback(() => {
     const cur = timerRef.current;
     if (cur.status !== "running") return;
+    const isAndroidRuntime = isNativeAndroidRuntimeRef.current || isCapacitorAndroid();
     if (
       !canPauseSessionFreely({
         config: deepFocusConfigRef.current,
         timerKind: cur.kind,
-        isAndroid: isCapacitorAndroid(),
+        isAndroid: isAndroidRuntime,
         permissions: deepFocusPermissionsRef.current,
       })
     ) {
@@ -1733,7 +1770,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       scheduleVersion,
     }));
 
-    if (isCapacitorAndroid()) {
+    if (isAndroidRuntime) {
       void pauseNativeTimerService({
         leftMs: leftMsNow,
         scheduleVersion,
@@ -1782,7 +1819,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       scheduleVersion,
     }));
 
-    if (isCapacitorAndroid()) {
+    if (isNativeAndroidRuntimeRef.current || isCapacitorAndroid()) {
       void resumeNativeTimerService({
         endAt,
         leftMs: cur.leftMs,
@@ -1835,12 +1872,13 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
   const reset = useCallback(() => {
     const cur = timerRef.current;
+    const isAndroidRuntime = isNativeAndroidRuntimeRef.current || isCapacitorAndroid();
     if (
       isStrictSessionLockActive({
         config: deepFocusConfigRef.current,
         timerKind: cur.kind,
         timerStatus: cur.status,
-        isAndroid: isCapacitorAndroid(),
+        isAndroid: isAndroidRuntime,
         permissions: deepFocusPermissionsRef.current,
       })
     ) {
@@ -1851,7 +1889,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       void triggerNativeHaptic("warning");
     }
     void closeAppNotificationsByTag("focus-active-session");
-    if (isCapacitorAndroid()) {
+    if (isAndroidRuntime) {
       void stopNativeTimerService({
         focusMinutes: cur.focusMinutes,
         status: "idle",
@@ -1875,12 +1913,13 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
   const end = useCallback(() => {
     const cur = timerRef.current;
+    const isAndroidRuntime = isNativeAndroidRuntimeRef.current || isCapacitorAndroid();
     if (
       isStrictSessionLockActive({
         config: deepFocusConfigRef.current,
         timerKind: cur.kind,
         timerStatus: cur.status,
-        isAndroid: isCapacitorAndroid(),
+        isAndroid: isAndroidRuntime,
         permissions: deepFocusPermissionsRef.current,
       })
     ) {
@@ -1891,7 +1930,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       void triggerNativeHaptic("warning");
     }
     void closeAppNotificationsByTag("focus-active-session");
-    if (isCapacitorAndroid()) {
+    if (isAndroidRuntime) {
       void stopNativeTimerService({
         focusMinutes: cur.focusMinutes,
         status: "idle",
@@ -1915,7 +1954,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
   const dismiss = useCallback(() => {
     const cur = timerRef.current;
-    if (isCapacitorAndroid()) {
+    if (isNativeAndroidRuntimeRef.current || isCapacitorAndroid()) {
       void stopNativeTimerService({
         focusMinutes: cur.focusMinutes,
         status: "idle",
@@ -1931,7 +1970,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       config: deepFocusConfigRef.current,
       timerKind: cur.kind,
       timerStatus: cur.status,
-      isAndroid: isCapacitorAndroid(),
+      isAndroid: isNativeAndroidRuntimeRef.current || isCapacitorAndroid(),
       permissions: deepFocusPermissionsRef.current,
     });
   }, []);
@@ -1944,7 +1983,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         deepFocusConfigRef.current = next;
         return next;
       });
-      if (isCapacitorAndroid()) {
+      if (isNativeAndroidRuntimeRef.current || isCapacitorAndroid()) {
         void setDeepFocusEnabledNative(enabled);
       }
     },
@@ -1965,7 +2004,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         deepFocusConfigRef.current = next;
         return next;
       });
-      if (isCapacitorAndroid()) {
+      if (isNativeAndroidRuntimeRef.current || isCapacitorAndroid()) {
         void saveSelectedAppsNative(deduped);
       }
     },
@@ -1979,7 +2018,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         const nextCustom = customConfig ?? prev.customConfig;
         const next = { ...prev, lockPolicy, customConfig: nextCustom };
         deepFocusConfigRef.current = next;
-        if (isCapacitorAndroid()) {
+        if (isNativeAndroidRuntimeRef.current || isCapacitorAndroid()) {
           void saveDeepFocusLockPolicyNative(lockPolicy, nextCustom);
         }
         return next;
@@ -2013,7 +2052,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         deepFocusConfigRef.current = next;
         return next;
       });
-      if (isCapacitorAndroid()) {
+      if (isNativeAndroidRuntimeRef.current || isCapacitorAndroid()) {
         void saveDeepFocusProfileNative(sanitized, shouldActivate);
       }
     },
@@ -2034,7 +2073,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           customConfig: found.customConfig,
         };
         deepFocusConfigRef.current = next;
-        if (isCapacitorAndroid()) {
+        if (isNativeAndroidRuntimeRef.current || isCapacitorAndroid()) {
           void saveSelectedAppsNative(found.packages);
           void saveDeepFocusLockPolicyNative(found.lockPolicy, found.customConfig);
         }
@@ -2055,7 +2094,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       deepFocusConfigRef.current = next;
       return next;
     });
-    if (isCapacitorAndroid()) {
+    if (isNativeAndroidRuntimeRef.current || isCapacitorAndroid()) {
       void deleteDeepFocusProfileNative(profileId);
     }
   }, []);
@@ -2063,7 +2102,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const triggerDeepFocusEmergencyExit = useCallback(async () => {
     const cur = timerRef.current;
     const scheduleVersion = (cur.scheduleVersion ?? 0) + 1;
-    if (isCapacitorAndroid()) {
+    if (isNativeAndroidRuntimeRef.current || isCapacitorAndroid()) {
       const snap = await emergencyExitDeepFocusNative();
       if (snap) applyNativeDeepFocusSnapshot(snap);
       void stopNativeTimerService({
@@ -2095,7 +2134,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem(DEEP_FOCUS_CONFIG_STORAGE_KEY);
       localStorage.removeItem(DEEP_FOCUS_STATS_STORAGE_KEY);
     }
-    if (isCapacitorAndroid()) {
+    if (isNativeAndroidRuntimeRef.current || isCapacitorAndroid()) {
       await clearDeepFocusDataNative();
       await refreshDeepFocusStatus();
     }
@@ -2234,7 +2273,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
   // Keep native Android Home Screen Widgets synchronized with live goal, streak & widget theme.
   useEffect(() => {
-    if (!ready || !isCapacitorAndroid()) return;
+    if (!ready || !(isNativeAndroidRuntime || isCapacitorAndroid())) return;
     void syncNativeWidgetData({
       todayMinutes: analytics.todayMinutes,
       dailyGoal: settings.dailyGoal,
@@ -2247,6 +2286,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     });
   }, [
     ready,
+    isNativeAndroidRuntime,
     analytics.todayMinutes,
     gamification.streak.currentStreak,
     gamification.streak.longestStreak,
@@ -2274,10 +2314,17 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         config: deepFocusConfig,
         timerKind: timer.kind,
         timerStatus: timer.status,
-        isAndroid: isCapacitorAndroid(),
+        isAndroid: isNativeAndroidRuntime || isCapacitorAndroid(),
         permissions: deepFocusPermissions,
       }),
-    [ready, deepFocusConfig, timer.kind, timer.status, deepFocusPermissions],
+    [
+      ready,
+      isNativeAndroidRuntime,
+      deepFocusConfig,
+      timer.kind,
+      timer.status,
+      deepFocusPermissions,
+    ],
   );
 
   const exportDataJson = useCallback(() => {
@@ -2369,11 +2416,14 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       completeOnboarding,
       replayOnboarding,
       exportDataJson,
+      isNativeAndroidRuntime,
       deepFocusConfig,
       deepFocusPermissions,
       deepFocusStats,
       deepFocusInstalledApps,
       deepFocusLoadingApps,
+      deepFocusAppDiscoveryAvailable,
+      deepFocusAppDiscoveryError,
       deepFocusBlockingNow,
       deepFocusRevokedMidSession,
       deepFocusStrictLockActive,
@@ -2448,11 +2498,14 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       completeOnboarding,
       replayOnboarding,
       exportDataJson,
+      isNativeAndroidRuntime,
       deepFocusConfig,
       deepFocusPermissions,
       deepFocusStats,
       deepFocusInstalledApps,
       deepFocusLoadingApps,
+      deepFocusAppDiscoveryAvailable,
+      deepFocusAppDiscoveryError,
       deepFocusBlockingNow,
       deepFocusRevokedMidSession,
       deepFocusStrictLockActive,

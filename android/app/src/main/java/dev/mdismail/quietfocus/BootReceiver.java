@@ -27,10 +27,14 @@ public class BootReceiver extends BroadcastReceiver {
             } else {
                 serviceIntent.setAction(FocusTimerService.ACTION_START);
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                ContextCompat.startForegroundService(context, serviceIntent);
-            } else {
-                context.startService(serviceIntent);
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    ContextCompat.startForegroundService(context, serviceIntent);
+                } else {
+                    context.startService(serviceIntent);
+                }
+            } catch (RuntimeException ignored) {
+                // Restricted background start on Android 12+ OEMs; state remains reconciled for next app open
             }
         }
     }

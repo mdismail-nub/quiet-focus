@@ -1,15 +1,23 @@
 package dev.mdismail.quietfocus.deepfocus
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.AlarmManager
 import android.app.AppOpsManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import dev.mdismail.quietfocus.FocusNativeState
@@ -20,23 +28,45 @@ data class DeepFocusPermissionSnapshot(
     val serviceConnected: Boolean,
     val usageAccessGranted: Boolean,
     val batteryOptimizationIgnored: Boolean,
-    val appVisibilityReady: Boolean = true,
+    val notificationsGranted: Boolean,
+    val exactAlarmGranted: Boolean,
+    val appVisibilityReady: Boolean,
+    val appVisibilityError: String? = null,
+    val mayNeedRestrictedSettings: Boolean = false,
+    val widgetPinSupported: Boolean = false,
 ) {
     val allReady: Boolean
-        get() = accessibilityEnabled && appVisibilityReady
+        get() = ((accessibilityEnabled && serviceConnected) || usageAccessGranted) && appVisibilityReady
+
+    val overallReady: Boolean
+        get() = allReady
 
     fun toJSObject(): JSObject = JSObject().apply {
         put("accessibilityEnabled", accessibilityEnabled)
         put("serviceConnected", serviceConnected)
         put("usageAccessGranted", usageAccessGranted)
         put("batteryOptimizationIgnored", batteryOptimizationIgnored)
+        put("notificationsGranted", notificationsGranted)
+        put("exactAlarmGranted", exactAlarmGranted)
         put("appVisibilityReady", appVisibilityReady)
+        put("appVisibilityError", appVisibilityError ?: "")
+        put("mayNeedRestrictedSettings", mayNeedRestrictedSettings)
+        put("widgetPinSupported", widgetPinSupported)
         put("allReady", allReady)
+        put("overallReady", overallReady)
+        put("manufacturer", Build.MANUFACTURER ?: "")
+        put("sdkInt", Build.VERSION.SDK_INT)
+        put("androidVersionName", Build.VERSION.RELEASE ?: "")
     }
 }
 
 object DeepFocusManager {
-    private const val DEBOUNCE_WINDOW_MS = 750L
+    private const val DEBOUNCE_WINDOW_MS = 650L
+    private val STORE_INSTALLERS = setOf(
+        "com.android.vending",
+        "com.amazon.venezia",
+        "com.sec.android.app.samsungapps",
+    )
 
     @Volatile
     private var lastBlockedPackage: String = ""
@@ -44,18 +74,106 @@ object DeepFocusManager {
     @Volatile
     private var lastBlockedAtMs: Long = 0L
 
+    @Volatile
+    private var lastUsagePollAtMs: Long = 0L
+
     fun getPermissionSnapshot(context: Context): DeepFocusPermissionSnapshot {
         val accessibilityEnabled = isAccessibilityServiceEnabled(context)
         val connected = AppBlockingAccessibilityService.isServiceConnected
         val usageAccess = hasUsageAccess(context)
         val batteryIgnored = isIgnoringBatteryOptimizations(context)
+        val notificationsGranted = hasNotificationPermission(context)
+        val exactAlarmGranted = canScheduleExactAlarms(context)
+        val visibilityProbe = probeLauncherVisibility(context)
+        val mayNeedRestricted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !accessibilityEnabled &&
+            isLikelySideloadedInstall(context)
+        val widgetPinSupported = canPinAppWidgets(context)
         return DeepFocusPermissionSnapshot(
             accessibilityEnabled = accessibilityEnabled,
             serviceConnected = connected,
             usageAccessGranted = usageAccess,
             batteryOptimizationIgnored = batteryIgnored,
-            appVisibilityReady = true,
+            notificationsGranted = notificationsGranted,
+            exactAlarmGranted = exactAlarmGranted,
+            appVisibilityReady = visibilityProbe.first,
+            appVisibilityError = visibilityProbe.second,
+            mayNeedRestrictedSettings = mayNeedRestricted,
+            widgetPinSupported = widgetPinSupported,
         )
+    }
+
+    private fun isLikelySideloadedInstall(context: Context): Boolean {
+        val installer = try {
+            val pm = context.packageManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                pm.getInstallSourceInfo(context.packageName).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getInstallerPackageName(context.packageName)
+            }
+        } catch (_: Exception) {
+            null
+        }
+        return installer.isNullOrBlank() || !STORE_INSTALLERS.contains(installer)
+    }
+
+    fun canScheduleExactAlarms(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        return try {
+            am.canScheduleExactAlarms()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun canPinAppWidgets(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        return try {
+            val awm = AppWidgetManager.getInstance(context)
+            awm != null && awm.isRequestPinAppWidgetSupported
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun probeLauncherVisibility(context: Context): Pair<Boolean, String?> {
+        return try {
+            val pm = context.packageManager
+            val launcherIntent = Intent(Intent.ACTION_MAIN, null).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            }
+            val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(launcherIntent, 0)
+            }
+            if (resolved.isNotEmpty()) {
+                Pair(true, null)
+            } else {
+                Pair(false, "No launchable apps visible to PackageManager")
+            }
+        } catch (ex: Exception) {
+            Pair(false, ex.message ?: "App discovery probe failed")
+        }
+    }
+
+    fun hasNotificationPermission(context: Context): Boolean {
+        val channelEnabled = try {
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
+        } catch (_: Exception) {
+            true
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return channelEnabled
+        }
+        val runtimeGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        return runtimeGranted && channelEnabled
     }
 
     fun isAccessibilityServiceEnabled(context: Context): Boolean {
@@ -123,7 +241,11 @@ object DeepFocusManager {
     fun isIgnoringBatteryOptimizations(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
-        return pm.isIgnoringBatteryOptimizations(context.packageName)
+        return try {
+            pm.isIgnoringBatteryOptimizations(context.packageName)
+        } catch (_: Exception) {
+            true
+        }
     }
 
     @Synchronized
@@ -139,10 +261,8 @@ object DeepFocusManager {
         packagesOverride: List<String>? = null,
     ) {
         if (!DeepFocusPreferences.isEnabled(context)) return
-        val blocked = (packagesOverride ?: DeepFocusPreferences.getSelectedPackages(context))
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .toSet()
+        val rawPackages = packagesOverride ?: DeepFocusPreferences.getSelectedPackages(context)
+        val blocked = InstalledAppsRepository.filterStillInstalledPackages(context, rawPackages).toSet()
         if (blocked.isEmpty()) return
 
         val policy = DeepFocusPreferences.sanitizeLockPolicy(
@@ -167,7 +287,7 @@ object DeepFocusManager {
         DeepFocusPreferences.setPermissionRevokedMidSession(context, false)
 
         val perms = getPermissionSnapshot(context)
-        if (perms.accessibilityEnabled) {
+        if ((perms.accessibilityEnabled && perms.serviceConnected) || perms.usageAccessGranted) {
             DeepFocusNotificationManager.showProtectionActiveNotification(context, blocked.size, policy)
         } else {
             DeepFocusPreferences.setPermissionRevokedMidSession(context, true)
@@ -267,10 +387,12 @@ object DeepFocusManager {
     fun reconcileOnBootOrRestore(context: Context) {
         val status = FocusNativeState.getStatus(context)
         val endAt = FocusNativeState.getEndAt(context)
-        if (status != "running" || endAt <= System.currentTimeMillis()) {
+        if (status == "idle" || status == "completed" || (status == "running" && endAt <= System.currentTimeMillis())) {
             releaseSessionInternal(context, completed = false, abandoned = false, minutes = 0)
-        } else {
+        } else if (status == "running") {
             onTimerStartedOrSynced(context)
+        } else {
+            DeepFocusPlugin.emitStatusChanged(context)
         }
     }
 
@@ -294,6 +416,48 @@ object DeepFocusManager {
         if (!session.active) return false
         return session.lockPolicy == DeepFocusPreferences.POLICY_STRICT ||
             (session.lockPolicy == DeepFocusPreferences.POLICY_CUSTOM && !session.customConfig.allowEndEarly)
+    }
+
+    @JvmStatic
+    fun shouldPollUsageStats(context: Context): Boolean {
+        if (!isBlockingCurrentlyActive(context)) return false
+        val accessibilityLive = isAccessibilityServiceEnabled(context) &&
+            AppBlockingAccessibilityService.isServiceConnected
+        if (accessibilityLive) return false
+        return hasUsageAccess(context)
+    }
+
+    @JvmStatic
+    fun pollUsageStatsFallback(context: Context) {
+        if (!shouldPollUsageStats(context)) return
+        val now = System.currentTimeMillis()
+        val windowStart = if (lastUsagePollAtMs > 0L) (now - 4000L).coerceAtLeast(lastUsagePollAtMs - 500L) else now - 4000L
+        lastUsagePollAtMs = now
+        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return
+        try {
+            val events = usm.queryEvents(windowStart, now)
+            val event = UsageEvents.Event()
+            var latestForegroundPkg = ""
+            var latestTs = 0L
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                val isForeground = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    event.eventType == UsageEvents.Event.ACTIVITY_RESUMED
+                } else {
+                    @Suppress("DEPRECATION")
+                    event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+                }
+                if (isForeground && event.timeStamp >= latestTs && !event.packageName.isNullOrBlank()) {
+                    latestTs = event.timeStamp
+                    latestForegroundPkg = event.packageName.trim()
+                }
+            }
+            if (latestForegroundPkg.isNotEmpty() && latestTs >= (now - 2500L)) {
+                handleForegroundPackageChanged(context, latestForegroundPkg)
+            }
+        } catch (_: Exception) {
+            // Best-effort OEM fallback
+        }
     }
 
     @Synchronized
@@ -351,6 +515,7 @@ object DeepFocusManager {
         DeepFocusNotificationManager.clearProtectionActiveNotification(context)
         lastBlockedPackage = ""
         lastBlockedAtMs = 0L
+        lastUsagePollAtMs = 0L
         DeepFocusPlugin.emitStatusChanged(context)
     }
 
@@ -395,8 +560,10 @@ object DeepFocusManager {
     fun onAccessibilityServiceStateChanged(context: Context, connected: Boolean) {
         val session = DeepFocusPreferences.getActiveSession(context)
         if (session.active && (!connected || !isAccessibilityServiceEnabled(context))) {
-            DeepFocusPreferences.setPermissionRevokedMidSession(context, true)
-            DeepFocusNotificationManager.notifyPermissionRevoked(context)
+            if (!hasUsageAccess(context)) {
+                DeepFocusPreferences.setPermissionRevokedMidSession(context, true)
+                DeepFocusNotificationManager.notifyPermissionRevoked(context)
+            }
         } else if (connected && isAccessibilityServiceEnabled(context)) {
             DeepFocusPreferences.setPermissionRevokedMidSession(context, false)
         }
@@ -439,16 +606,22 @@ object DeepFocusManager {
             putExtra(DeepFocusBlockingActivity.EXTRA_LOCK_POLICY, session.lockPolicy)
             putExtra(DeepFocusBlockingActivity.EXTRA_ATTEMPT_COUNT, attemptCount)
         }
-        context.startActivity(blockIntent)
+        try {
+            context.startActivity(blockIntent)
+        } catch (_: Exception) {
+            // Android 12–16 / OEM BAL fallback: post protection redirect notification
+            DeepFocusNotificationManager.showBlockedRedirectFallbackNotification(context, appName, blockIntent)
+        }
         DeepFocusPlugin.emitAttemptBlocked(context, packageName, appName, attemptCount)
     }
 
     fun buildStatusJSObject(context: Context): JSObject {
         val perms = getPermissionSnapshot(context)
         val activeSession = DeepFocusPreferences.getActiveSession(context)
-        val blockingNow = isBlockingCurrentlyActive(context) && perms.accessibilityEnabled
+        val serviceLive = (perms.accessibilityEnabled && perms.serviceConnected) || perms.usageAccessGranted
+        val blockingNow = isBlockingCurrentlyActive(context) && serviceLive
         val revoked = DeepFocusPreferences.isPermissionRevokedMidSession(context) ||
-            (activeSession.active && !perms.accessibilityEnabled)
+            (activeSession.active && !serviceLive)
 
         val profilesArr = JSArray()
         DeepFocusPreferences.getProfiles(context).forEach { profilesArr.put(it.toJSObject()) }

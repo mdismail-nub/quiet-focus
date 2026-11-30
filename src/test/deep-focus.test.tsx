@@ -19,6 +19,7 @@ import {
   sanitizeDeepFocusStats,
   type InstalledAppInfo,
 } from "@/lib/deep-focus";
+import * as capacitorNative from "@/lib/capacitor-native";
 import { FocusProvider, useFocus } from "@/lib/focus-store";
 import { DeepFocusScreen } from "@/routes/deep-focus";
 
@@ -149,6 +150,7 @@ describe("Deep Focus domain logic", () => {
     const permsGranted = {
       ...createDefaultDeepFocusPermissions(),
       accessibilityEnabled: true,
+      serviceConnected: true,
       allReady: true,
     };
 
@@ -161,6 +163,22 @@ describe("Deep Focus domain logic", () => {
         permissions: permsGranted,
       }),
     ).toBe(true);
+
+    expect(
+      isStrictSessionLockActive({
+        config: { ...baseConfig, lockPolicy: "strict" },
+        timerKind: "focus",
+        timerStatus: "running",
+        isAndroid: true,
+        permissions: {
+          ...createDefaultDeepFocusPermissions(),
+          accessibilityEnabled: true,
+          serviceConnected: false,
+          usageAccessGranted: false,
+          allReady: true,
+        },
+      }),
+    ).toBe(false);
 
     expect(
       isStrictSessionLockActive({
@@ -414,6 +432,259 @@ describe("Deep Focus UI, state, and SSR hydration", () => {
       });
       errorSpy.mockRestore();
       container.remove();
+    }
+  });
+
+  it("detects Capacitor Android fallback via window.androidBridge and renders native Deep Focus diagnostics", async () => {
+    localStorage.setItem("focus.onboardingCompleted", "true");
+    capacitorNative.resetNativeAndroidBridgeCache();
+
+    const win = window as Window & {
+      androidBridge?: unknown;
+      Capacitor?:
+        | {
+            isNativePlatform?: () => boolean;
+            getPlatform?: () => string;
+            isPluginAvailable?: (name: string) => boolean;
+          }
+        | undefined;
+    };
+    const prevAndroidBridge = win.androidBridge;
+    const prevCapacitor = win.Capacitor;
+
+    win.androidBridge = {};
+    win.Capacitor = {
+      isNativePlatform: () => false,
+      getPlatform: () => "android",
+      isPluginAvailable: (name: string) => name === "DeepFocus",
+    };
+    expect(capacitorNative.isCapacitorAndroid()).toBe(true);
+
+    const verifySpy = vi
+      .spyOn(capacitorNative, "verifyNativeAndroidBridge")
+      .mockResolvedValue(true);
+    const androidSpy = vi.spyOn(capacitorNative, "isCapacitorAndroid").mockReturnValue(true);
+    const nativeSpy = vi.spyOn(capacitorNative, "isCapacitorNative").mockReturnValue(true);
+    const appsSpy = vi.spyOn(capacitorNative, "fetchInstalledAppsNative").mockResolvedValue({
+      apps: SAMPLE_APPS,
+      available: true,
+    });
+    const permsSpy = vi
+      .spyOn(capacitorNative, "checkDeepFocusPermissionsNative")
+      .mockResolvedValue({
+        ...createDefaultDeepFocusPermissions(),
+        accessibilityEnabled: true,
+        serviceConnected: true,
+        appVisibilityReady: true,
+        allReady: true,
+      });
+    const statusSpy = vi.spyOn(capacitorNative, "getDeepFocusStatusNative").mockResolvedValue({
+      enabled: true,
+      active: false,
+      blockingNow: false,
+      permissionRevokedMidSession: false,
+      lockPolicy: "standard",
+      customConfig: { allowPause: true, allowEndEarly: true, allowEmergencyExit: true },
+      selectedPackages: ["com.instagram.android"],
+      activeProfileId: "",
+      profiles: [],
+      permissions: {
+        ...createDefaultDeepFocusPermissions(),
+        accessibilityEnabled: true,
+        serviceConnected: true,
+        appVisibilityReady: true,
+        allReady: true,
+      },
+      stats: createDefaultDeepFocusStats(),
+      activeSessionId: "",
+      sessionAttemptsCount: 0,
+      endAt: 0,
+    });
+    const listenersSpy = vi
+      .spyOn(capacitorNative, "registerDeepFocusListeners")
+      .mockResolvedValue(() => {});
+
+    try {
+      render(
+        <FocusProvider>
+          <DeepFocusScreen />
+        </FocusProvider>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText("Android protection diagnostics")).toBeTruthy();
+        expect(screen.getByText("Instagram")).toBeTruthy();
+      });
+
+      expect(screen.queryByText("Android app required for real app blocking")).toBeNull();
+      expect(screen.getByText(/Android native support:/i).parentElement?.textContent).toContain(
+        "Native active",
+      );
+      expect(screen.getByText(/Accessibility permission:/i).parentElement?.textContent).toContain(
+        "Enabled",
+      );
+      expect(
+        screen.getByText(/Accessibility service connection:/i).parentElement?.textContent,
+      ).toContain("Connected");
+      expect(screen.getByText(/App discovery:/i).parentElement?.textContent).toContain("Available");
+      expect(screen.getByText(/Overall Deep Focus:/i).parentElement?.textContent).toContain(
+        "Ready",
+      );
+    } finally {
+      verifySpy.mockRestore();
+      androidSpy.mockRestore();
+      nativeSpy.mockRestore();
+      appsSpy.mockRestore();
+      permsSpy.mockRestore();
+      statusSpy.mockRestore();
+      listenersSpy.mockRestore();
+      if (prevAndroidBridge === undefined) {
+        delete win.androidBridge;
+      } else {
+        win.androidBridge = prevAndroidBridge;
+      }
+      if (prevCapacitor === undefined) {
+        delete win.Capacitor;
+      } else {
+        win.Capacitor = prevCapacitor;
+      }
+      capacitorNative.resetNativeAndroidBridgeCache();
+    }
+  });
+
+  it("shows Restricted Settings Open App Info button, honest Disconnected status, and 11-step setup wizard", async () => {
+    localStorage.setItem("focus.onboardingCompleted", "true");
+    capacitorNative.resetNativeAndroidBridgeCache();
+
+    const verifySpy = vi
+      .spyOn(capacitorNative, "verifyNativeAndroidBridge")
+      .mockResolvedValue(true);
+    const androidSpy = vi.spyOn(capacitorNative, "isCapacitorAndroid").mockReturnValue(true);
+    const nativeSpy = vi.spyOn(capacitorNative, "isCapacitorNative").mockReturnValue(true);
+    const appsSpy = vi.spyOn(capacitorNative, "fetchInstalledAppsNative").mockResolvedValue({
+      apps: SAMPLE_APPS,
+      available: true,
+    });
+    const permsSpy = vi
+      .spyOn(capacitorNative, "checkDeepFocusPermissionsNative")
+      .mockResolvedValue({
+        ...createDefaultDeepFocusPermissions(),
+        accessibilityEnabled: false,
+        serviceConnected: false,
+        usageAccessGranted: false,
+        batteryOptimizationIgnored: false,
+        notificationsGranted: false,
+        exactAlarmGranted: false,
+        appVisibilityReady: true,
+        mayNeedRestrictedSettings: true,
+        sdkInt: 35,
+        androidVersionName: "15",
+        allReady: false,
+        overallReady: false,
+      });
+    const statusSpy = vi.spyOn(capacitorNative, "getDeepFocusStatusNative").mockResolvedValue({
+      enabled: false,
+      active: false,
+      blockingNow: false,
+      permissionRevokedMidSession: false,
+      lockPolicy: "standard",
+      customConfig: { allowPause: true, allowEndEarly: true, allowEmergencyExit: true },
+      selectedPackages: [],
+      activeProfileId: "",
+      profiles: [],
+      permissions: {
+        ...createDefaultDeepFocusPermissions(),
+        accessibilityEnabled: false,
+        serviceConnected: false,
+        usageAccessGranted: false,
+        batteryOptimizationIgnored: false,
+        notificationsGranted: false,
+        exactAlarmGranted: false,
+        appVisibilityReady: true,
+        mayNeedRestrictedSettings: true,
+        sdkInt: 35,
+        androidVersionName: "15",
+        allReady: false,
+        overallReady: false,
+      },
+      stats: createDefaultDeepFocusStats(),
+      activeSessionId: "",
+      sessionAttemptsCount: 0,
+      endAt: 0,
+    });
+    const listenersSpy = vi
+      .spyOn(capacitorNative, "registerDeepFocusListeners")
+      .mockResolvedValue(() => {});
+    const appDetailsSpy = vi
+      .spyOn(capacitorNative, "openAppDetailsSettingsNative")
+      .mockResolvedValue(undefined);
+    const accSettingsSpy = vi
+      .spyOn(capacitorNative, "openAccessibilitySettingsNative")
+      .mockResolvedValue(undefined);
+
+    try {
+      render(
+        <FocusProvider>
+          <DeepFocusScreen />
+        </FocusProvider>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId("restricted-settings-guide")).toBeTruthy();
+      });
+
+      expect(
+        screen.getByText(/Accessibility service connection:/i).parentElement?.textContent,
+      ).toContain("Disconnected");
+      expect(screen.getByText(/Overall Deep Focus:/i).parentElement?.textContent).toContain(
+        "Needs setup",
+      );
+      expect(screen.getByText(/Notification permission:/i).parentElement?.textContent).toContain(
+        "Not granted",
+      );
+      expect(screen.getByText(/Background timer readiness:/i).parentElement?.textContent).toContain(
+        "Approximate alarms",
+      );
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /^open app info$/i }));
+      });
+      expect(appDetailsSpy).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /^wizard$/i }));
+      });
+      expect(screen.getByText("Step 1 of 11")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: /next step/i }));
+      expect(screen.getByText("Step 2 of 11")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /next step/i }));
+      expect(screen.getByText("Accessibility API Prominent Disclosure")).toBeTruthy();
+      fireEvent.click(
+        screen.getByRole("checkbox", {
+          name: /i understand and consent to foreground app window detection/i,
+        }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: /next step/i }));
+      fireEvent.click(screen.getByRole("button", { name: /next step/i }));
+      expect(screen.getByText("Step 5 of 11")).toBeTruthy();
+
+      await act(async () => {
+        const buttons = screen.getAllByRole("button", { name: /open accessibility settings/i });
+        fireEvent.click(buttons[buttons.length - 1]!);
+      });
+      expect(accSettingsSpy).toHaveBeenCalled();
+    } finally {
+      verifySpy.mockRestore();
+      androidSpy.mockRestore();
+      nativeSpy.mockRestore();
+      appsSpy.mockRestore();
+      permsSpy.mockRestore();
+      statusSpy.mockRestore();
+      listenersSpy.mockRestore();
+      appDetailsSpy.mockRestore();
+      accSettingsSpy.mockRestore();
+      capacitorNative.resetNativeAndroidBridgeCache();
     }
   });
 });
