@@ -15,6 +15,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import androidx.core.app.NotificationCompat;
+import dev.mdismail.quietfocus.deepfocus.DeepFocusManager;
 
 public class FocusTimerService extends Service {
     public static final String ACTION_START = "dev.mdismail.quietfocus.action.START";
@@ -57,6 +58,7 @@ public class FocusTimerService extends Service {
                 FocusNativeState.getScheduleVersion(this) + 1
             );
             FocusWidgetHelper.updateAllWidgets(this);
+            DeepFocusManager.onTimerStoppedOrAbandoned(this);
             stopForegroundCompat();
             stopSelf();
             return START_NOT_STICKY;
@@ -90,6 +92,7 @@ public class FocusTimerService extends Service {
             );
             startForegroundCompat(buildOngoingNotification(false, leftMs));
             FocusWidgetHelper.updateAllWidgets(this);
+            DeepFocusManager.onTimerPaused(this, leftMs);
             return START_STICKY;
         }
 
@@ -133,6 +136,7 @@ public class FocusTimerService extends Service {
         startForegroundCompat(buildOngoingNotification(true, remainingMs));
         scheduleCompletionCallbacksAndAlarm(this, endAt, remainingMs);
         FocusWidgetHelper.updateAllWidgets(this);
+        DeepFocusManager.onTimerStartedOrSynced(this);
         return START_STICKY;
     }
 
@@ -191,6 +195,13 @@ public class FocusTimerService extends Service {
             }
 
             postCompletionNotificationIfNeeded(this, sessionId, kind, minutes, label);
+            if ("focus".equals(kind)) {
+                DeepFocusManager.onTimerCompleted(this, minutes);
+            } else {
+                DeepFocusManager.onTimerStoppedOrAbandoned(this);
+            }
+        } else {
+            DeepFocusManager.onTimerStoppedOrAbandoned(this);
         }
 
         FocusWidgetHelper.updateAllWidgets(this);
@@ -301,24 +312,26 @@ public class FocusTimerService extends Service {
             }
         }
 
-        if (running) {
+        if (!DeepFocusManager.shouldHideNotificationControls(this)) {
+            if (running) {
+                builder.addAction(
+                    0,
+                    "Pause",
+                    actionBroadcast(FocusTimerActionReceiver.ACTION_PAUSE, 5002)
+                );
+            } else {
+                builder.addAction(
+                    0,
+                    "Resume",
+                    actionBroadcast(FocusTimerActionReceiver.ACTION_RESUME, 5003)
+                );
+            }
             builder.addAction(
                 0,
-                "Pause",
-                actionBroadcast(FocusTimerActionReceiver.ACTION_PAUSE, 5002)
-            );
-        } else {
-            builder.addAction(
-                0,
-                "Resume",
-                actionBroadcast(FocusTimerActionReceiver.ACTION_RESUME, 5003)
+                "End",
+                actionBroadcast(FocusTimerActionReceiver.ACTION_STOP, 5004)
             );
         }
-        builder.addAction(
-            0,
-            "End",
-            actionBroadcast(FocusTimerActionReceiver.ACTION_STOP, 5004)
-        );
 
         return builder.build();
     }

@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import androidx.core.content.ContextCompat;
+import dev.mdismail.quietfocus.deepfocus.DeepFocusManager;
 
 public class FocusTimerActionReceiver extends BroadcastReceiver {
     public static final String ACTION_PAUSE = "dev.mdismail.quietfocus.widget.PAUSE";
@@ -20,12 +21,14 @@ public class FocusTimerActionReceiver extends BroadcastReceiver {
 
         Intent serviceIntent = new Intent(context, FocusTimerService.class);
         if (ACTION_PAUSE.equals(action)) {
+            if (DeepFocusManager.shouldHideNotificationControls(context)) return;
             serviceIntent.setAction(FocusTimerService.ACTION_PAUSE);
             startServiceCompat(context, serviceIntent);
         } else if (ACTION_RESUME.equals(action)) {
             serviceIntent.setAction(FocusTimerService.ACTION_RESUME);
             startServiceCompat(context, serviceIntent);
         } else if (ACTION_STOP.equals(action)) {
+            if (DeepFocusManager.shouldHideNotificationControls(context)) return;
             serviceIntent.setAction(FocusTimerService.ACTION_STOP);
             context.startService(serviceIntent);
         } else if (ACTION_QUICK_START.equals(action)) {

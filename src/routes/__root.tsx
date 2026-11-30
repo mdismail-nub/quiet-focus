@@ -286,12 +286,18 @@ function RootComponent() {
             try {
               const cache = await caches.open("pages-cache");
               await Promise.all(
-                ["/", "/progress", "/leaderboard", "/social", "/notifications", "/settings"].map(
-                  async (path) => {
-                    const res = await fetch(path, { credentials: "same-origin" });
-                    if (res.ok) await cache.put(path, res);
-                  },
-                ),
+                [
+                  "/",
+                  "/deep-focus",
+                  "/progress",
+                  "/leaderboard",
+                  "/social",
+                  "/notifications",
+                  "/settings",
+                ].map(async (path) => {
+                  const res = await fetch(path, { credentials: "same-origin" });
+                  if (res.ok) await cache.put(path, res);
+                }),
               );
             } catch {
               // Offline cache warm-up is best-effort.

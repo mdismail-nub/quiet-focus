@@ -1,7 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { Award, Check, Flame, Lock, Sparkles } from "lucide-react";
+import { Award, Check, ChevronRight, Flame, Lock, Shield, Sparkles } from "lucide-react";
 import { useFocus } from "@/lib/focus-store";
+import { getMostAttemptedBlockedApp } from "@/lib/deep-focus";
 import { computeStats, formatMinutes, goalProgress } from "@/lib/stats";
 import { BottomNav, Card, Header, SyncStatusChip } from "@/components/ui-kit";
 import { FocusAnalytics } from "@/components/FocusAnalytics";
@@ -50,12 +51,15 @@ function ProgressScreen() {
     syncStatus,
     pendingCount,
     pendingMinutes,
+    deepFocusStats,
+    deepFocusConfig,
   } = useFocus();
   const s = computeStats(sessions);
   const hasGoal = settings.dailyGoal > 0;
   const gp = goalProgress(s.todayMinutes, settings.dailyGoal);
   const recent = [...sessions].reverse().slice(0, 5);
   const [achFilter, setAchFilter] = useState<"all" | "unlocked" | "locked">("all");
+  const topBlockedApp = ready ? getMostAttemptedBlockedApp(deepFocusStats) : null;
 
   const { levelInfo, streak, challenges, achievements, recentRewards } = gamification;
   const unlockedCount = achievements.filter((a) => a.unlocked).length;
@@ -374,6 +378,77 @@ function ProgressScreen() {
             </Card>
           ))}
         </div>
+      </section>
+
+      {/* Deep Focus Protection Statistics */}
+      <section aria-labelledby="deep-focus-stats-heading" className="mt-6">
+        <div className="mb-2 flex items-center justify-between px-1">
+          <h2 id="deep-focus-stats-heading" className="text-xs font-medium text-muted-foreground">
+            Deep Focus protection
+          </h2>
+          <Link
+            to="/deep-focus"
+            className="press inline-flex items-center gap-1 text-xs font-medium text-primary"
+          >
+            Configure
+            <ChevronRight className="size-3.5" />
+          </Link>
+        </div>
+        <Card>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex size-9 items-center justify-center rounded-full bg-primary-soft text-primary">
+                <Shield className="size-4" strokeWidth={2} />
+              </span>
+              <div>
+                <p className="text-sm font-semibold">
+                  {ready && deepFocusConfig.enabled ? "Deep Focus Enabled" : "Deep Focus Ready"}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {ready
+                    ? `${deepFocusConfig.selectedPackages.length} distracting apps selected`
+                    : "Local app blocking summary"}
+                </p>
+              </div>
+            </div>
+            <span className="text-right text-xs font-semibold text-primary tabular-nums">
+              {ready ? `${deepFocusStats.distractionsAvoided} avoided` : "0 avoided"}
+            </span>
+          </div>
+
+          <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-4 sm:grid-cols-3">
+            <div>
+              <p className="text-xs text-muted-foreground">Distraction attempts</p>
+              <p className="mt-0.5 text-xl font-bold tabular-nums">
+                {ready ? deepFocusStats.totalAttempts : 0}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Time in Deep Focus</p>
+              <p className="mt-0.5 text-xl font-bold tabular-nums">
+                {ready ? formatMinutes(deepFocusStats.deepFocusMinutes) : "0m"}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Sessions completed</p>
+              <p className="mt-0.5 text-xl font-bold tabular-nums">
+                {ready ? deepFocusStats.completedSessions : 0}
+                <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                  ({ready ? deepFocusStats.abandonedSessions : 0} abandoned)
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground">
+            Most attempted blocked app:{" "}
+            <strong className="text-foreground">
+              {topBlockedApp
+                ? `${topBlockedApp.appName} (${topBlockedApp.count})`
+                : "None recorded"}
+            </strong>
+          </div>
+        </Card>
       </section>
 
       {/* Personal Focus Analytics */}

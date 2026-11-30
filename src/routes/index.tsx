@@ -5,10 +5,12 @@ import {
   ChevronRight,
   Flame,
   Image as ImageIcon,
+  Lock,
   Minus,
   Pause,
   Play,
   Plus,
+  Shield,
   Target,
   Volume2,
   VolumeX,
@@ -19,6 +21,8 @@ import { formatClock } from "@/lib/stats";
 import { AMBIENT_OPTIONS, clampAmbientVolume } from "@/lib/ambient-controls";
 import { clampBackgroundDim } from "@/lib/custom-background-db";
 import { useOrientationImmersive } from "@/lib/use-orientation";
+import { isCapacitorAndroid } from "@/lib/capacitor-native";
+import { canPauseSessionFreely, formatLockPolicyLabel } from "@/lib/deep-focus";
 import { getTimeBasedGreeting, pickCompletionMessage } from "@/lib/widgets";
 import { CloudMascot, type CloudExpression } from "@/components/CloudMascot";
 import { FirstTimeOnboarding } from "@/components/FirstTimeOnboarding";
@@ -53,7 +57,29 @@ function FocusScreen() {
   const [ambientOpen, setAmbientOpen] = useState(false);
   const [bgOpen, setBgOpen] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
-  const { timer, settings, gamification, analytics, sessions } = f;
+  const [emergencySheetOpen, setEmergencySheetOpen] = useState(false);
+  const [emergencyHoldPct, setEmergencyHoldPct] = useState(0);
+  const [holdingEmergency, setHoldingEmergency] = useState(false);
+  const { timer, settings, gamification, analytics, sessions, triggerDeepFocusEmergencyExit } = f;
+
+  useEffect(() => {
+    if (!holdingEmergency) {
+      setEmergencyHoldPct(0);
+      return;
+    }
+    const started = Date.now();
+    const id = window.setInterval(() => {
+      const pct = Math.min(100, Math.round(((Date.now() - started) / 5000) * 100));
+      setEmergencyHoldPct(pct);
+      if (pct >= 100) {
+        window.clearInterval(id);
+        setHoldingEmergency(false);
+        setEmergencySheetOpen(false);
+        void triggerDeepFocusEmergencyExit();
+      }
+    }, 50);
+    return () => window.clearInterval(id);
+  }, [holdingEmergency, triggerDeepFocusEmergencyExit]);
 
   if (f.ready && !f.onboardingCompleted) {
     return (
@@ -303,6 +329,32 @@ function FocusScreen() {
               <span>{hasCustomBg ? "Background: On" : "Background"}</span>
             </button>
 
+            <Link
+              to="/deep-focus"
+              aria-label="Configure Deep Focus app blocking"
+              className={cn(
+                "press flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors",
+                hasCustomBg
+                  ? "bg-black/30 text-white backdrop-blur-md hover:bg-black/45"
+                  : "hover:bg-secondary hover:text-foreground",
+              )}
+            >
+              <Shield
+                className={cn(
+                  "size-3.5",
+                  f.ready && f.deepFocusConfig.enabled ? "text-primary" : "",
+                )}
+                strokeWidth={1.75}
+              />
+              <span>
+                {!f.ready || !f.deepFocusConfig.enabled
+                  ? "Deep Focus: Off"
+                  : isCapacitorAndroid() && !f.deepFocusPermissions.accessibilityEnabled
+                    ? "Deep Focus: Setup needed"
+                    : `Deep Focus: ${f.deepFocusConfig.selectedPackages.length} apps · ${formatLockPolicyLabel(f.deepFocusConfig.lockPolicy).replace(" Mode", "")}`}
+              </span>
+            </Link>
+
             {settings.pomodoro && (
               <span
                 className={cn(
@@ -346,14 +398,32 @@ function FocusScreen() {
                 Start Focus
               </PillButton>
             )}
-            {timer.status === "running" && (
-              <PillButton
-                onClick={f.pause}
-                className={hasCustomBg ? "!bg-white !text-neutral-950 hover:!bg-white/90" : ""}
-              >
-                Pause
-              </PillButton>
-            )}
+            {timer.status === "running" &&
+              (canPauseSessionFreely({
+                config: f.deepFocusConfig,
+                timerKind: timer.kind,
+                isAndroid: isCapacitorAndroid(),
+                permissions: f.deepFocusPermissions,
+              }) ? (
+                <PillButton
+                  onClick={f.pause}
+                  className={hasCustomBg ? "!bg-white !text-neutral-950 hover:!bg-white/90" : ""}
+                >
+                  Pause
+                </PillButton>
+              ) : (
+                <div
+                  className={cn(
+                    "flex h-14 w-full items-center justify-center gap-2 rounded-full border text-sm font-semibold",
+                    hasCustomBg
+                      ? "border-white/25 bg-black/40 text-white backdrop-blur-md"
+                      : "border-primary/30 bg-primary-soft text-foreground",
+                  )}
+                >
+                  <Lock className="size-4 text-primary" />
+                  <span>Strict Deep Focus Active</span>
+                </div>
+              ))}
             {timer.status === "paused" && (
               <PillButton
                 onClick={f.resume}
@@ -363,32 +433,46 @@ function FocusScreen() {
               </PillButton>
             )}
             {active ? (
-              <div className="grid grid-cols-2">
-                <PillButton
-                  variant="ghost"
-                  onClick={f.reset}
-                  className={
-                    hasCustomBg ? "!text-white/85 hover:!bg-white/10 hover:!text-white" : ""
-                  }
-                >
-                  Reset
-                </PillButton>
-                <PillButton
-                  variant="ghost"
-                  onClick={() => {
-                    if (timer.kind === "break") {
-                      f.end();
-                    } else {
-                      setConfirmEnd(true);
+              f.deepFocusStrictLockActive ? (
+                <div className="pt-1">
+                  <PillButton
+                    variant="ghost"
+                    onClick={() => setEmergencySheetOpen(true)}
+                    className={
+                      hasCustomBg ? "!text-white/85 hover:!bg-white/10 hover:!text-white" : ""
                     }
-                  }}
-                  className={
-                    hasCustomBg ? "!text-white/85 hover:!bg-white/10 hover:!text-white" : ""
-                  }
-                >
-                  {timer.kind === "break" ? "Skip break" : "End session"}
-                </PillButton>
-              </div>
+                  >
+                    Emergency exit
+                  </PillButton>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2">
+                  <PillButton
+                    variant="ghost"
+                    onClick={f.reset}
+                    className={
+                      hasCustomBg ? "!text-white/85 hover:!bg-white/10 hover:!text-white" : ""
+                    }
+                  >
+                    Reset
+                  </PillButton>
+                  <PillButton
+                    variant="ghost"
+                    onClick={() => {
+                      if (timer.kind === "break") {
+                        f.end();
+                      } else {
+                        setConfirmEnd(true);
+                      }
+                    }}
+                    className={
+                      hasCustomBg ? "!text-white/85 hover:!bg-white/10 hover:!text-white" : ""
+                    }
+                  >
+                    {timer.kind === "break" ? "Skip break" : "End session"}
+                  </PillButton>
+                </div>
+              )
             ) : recentSessions.length > 0 ? (
               <Link
                 to="/progress"
@@ -437,6 +521,49 @@ function FocusScreen() {
               End session
             </PillButton>
             <PillButton variant="ghost" onClick={() => setConfirmEnd(false)}>
+              Keep focusing
+            </PillButton>
+          </div>
+        </Sheet>
+        <Sheet
+          open={emergencySheetOpen}
+          onClose={() => {
+            setHoldingEmergency(false);
+            setEmergencySheetOpen(false);
+          }}
+          ariaLabel="Strict mode emergency exit"
+        >
+          <h2 className="text-xl font-semibold">Strict Mode Emergency Exit</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Phone calls, Emergency Dialer, and Android Settings are never blocked. If you have an
+            urgent reason to end this Strict session early, press and hold below for 5 seconds.
+          </p>
+          <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-track">
+            <div
+              className="h-full rounded-full bg-primary transition-all duration-75"
+              style={{ width: `${emergencyHoldPct}%` }}
+            />
+          </div>
+          <div className="mt-5 space-y-2">
+            <button
+              type="button"
+              onPointerDown={() => setHoldingEmergency(true)}
+              onPointerUp={() => setHoldingEmergency(false)}
+              onPointerLeave={() => setHoldingEmergency(false)}
+              onPointerCancel={() => setHoldingEmergency(false)}
+              className="press h-14 w-full rounded-full bg-coral text-[15px] font-semibold text-primary-foreground select-none"
+            >
+              {holdingEmergency
+                ? `Hold to unlock (${Math.max(1, Math.ceil((100 - emergencyHoldPct) / 20))}s)...`
+                : "Hold 5s for Emergency Exit"}
+            </button>
+            <PillButton
+              variant="ghost"
+              onClick={() => {
+                setHoldingEmergency(false);
+                setEmergencySheetOpen(false);
+              }}
+            >
               Keep focusing
             </PillButton>
           </div>

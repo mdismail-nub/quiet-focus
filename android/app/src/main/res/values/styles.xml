@@ -19,4 +19,10 @@
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
     </style>
+
+    <style name="AppTheme.DeepFocusBlocking" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#111216</item>
+        <item name="android:statusBarColor">#111216</item>
+        <item name="android:navigationBarColor">#111216</item>
+    </style>
 </resources>

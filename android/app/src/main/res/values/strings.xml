@@ -8,4 +8,6 @@
     <string name="widget_small_label">Focus · Compact</string>
     <string name="widget_medium_label">Focus · Quick Start</string>
     <string name="widget_large_label">Focus · Dashboard</string>
+    <string name="deep_focus_accessibility_service_label">Focus Deep Focus App Guard</string>
+    <string name="deep_focus_accessibility_description">Detects when a blocked distracting app is opened during an active Deep Focus session so Focus can pause it gently. Focus never reads screen contents, messages, or passwords.</string>
 </resources>

@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import androidx.core.content.ContextCompat;
+import dev.mdismail.quietfocus.deepfocus.DeepFocusManager;
 
 public class BootReceiver extends BroadcastReceiver {
     @Override
@@ -16,6 +17,7 @@ public class BootReceiver extends BroadcastReceiver {
         }
 
         FocusWidgetHelper.updateAllWidgets(context);
+        DeepFocusManager.reconcileOnBootOrRestore(context);
 
         if ("running".equals(FocusNativeState.getStatus(context))) {
             long endAt = FocusNativeState.getEndAt(context);

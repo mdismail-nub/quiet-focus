@@ -18,6 +18,7 @@ import { AMBIENT_OPTIONS, clampAmbientVolume } from "@/lib/ambient-controls";
 import { CHIME_TONES, clampChimeVolume } from "@/lib/sound-notifications";
 import { LANDSCAPE_THEMES } from "@/lib/landscape-themes";
 import { getWidgetStyleSpec } from "@/lib/widgets";
+import { formatLockPolicyLabel } from "@/lib/deep-focus";
 import {
   getNativeBatteryOptimizationStatus,
   isCapacitorAndroid,
@@ -438,6 +439,24 @@ function SettingsScreen() {
           </div>
         </Row>
         <Row
+          label="Deep Focus App Blocking"
+          hint={
+            f.ready && f.deepFocusConfig.enabled
+              ? `${f.deepFocusConfig.selectedPackages.length} apps · ${formatLockPolicyLabel(f.deepFocusConfig.lockPolicy)}`
+              : isAndroid
+                ? "Pause distracting apps while focusing"
+                : "Available natively in Focus Android"
+          }
+        >
+          <Link
+            to="/deep-focus"
+            className="press flex min-h-11 items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          >
+            Configure
+            <ChevronRight className="size-4" />
+          </Link>
+        </Row>
+        <Row
           label="Keep screen awake"
           hint={
             wakeLockSupported
@@ -754,8 +773,13 @@ function SettingsScreen() {
         <div className="mt-4 space-y-3 text-sm leading-relaxed text-muted-foreground">
           <p>
             <strong className="text-foreground">Local-first by default:</strong> Your focus
-            sessions, daily goals, streaks, and custom backgrounds stay stored directly on your
-            device and work completely offline.
+            sessions, daily goals, streaks, Deep Focus blocked app selections, and custom
+            backgrounds stay stored directly on your device and work completely offline.
+          </p>
+          <p>
+            <strong className="text-foreground">Deep Focus privacy:</strong> On Android, Deep Focus
+            checks only foreground app switches during active sessions without reading screen
+            content or uploading installed app lists.
           </p>
           <p>
             <strong className="text-foreground">Optional cloud sync:</strong> Signing in with Google

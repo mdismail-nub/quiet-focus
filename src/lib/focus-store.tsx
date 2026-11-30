@@ -89,8 +89,44 @@ import {
   syncNativeStatusBar,
   syncNativeWidgetData,
   triggerNativeHaptic,
+  checkDeepFocusPermissionsNative,
+  clearDeepFocusDataNative,
+  deleteDeepFocusProfileNative,
+  emergencyExitDeepFocusNative,
+  getDeepFocusStatsNative,
+  getDeepFocusStatusNative,
+  getInstalledAppsNative,
+  pauseDeepFocusNative,
+  registerDeepFocusListeners,
+  resumeDeepFocusNative,
+  saveDeepFocusLockPolicyNative,
+  saveDeepFocusProfileNative,
+  saveSelectedAppsNative,
+  setDeepFocusEnabledNative,
+  startDeepFocusNative,
+  stopDeepFocusNative,
 } from "./capacitor-native";
 import { sanitizeWidgetStyle, type WidgetStyle } from "./widgets";
+import {
+  canPauseSessionFreely,
+  createDefaultDeepFocusConfig,
+  createDefaultDeepFocusPermissions,
+  createDefaultDeepFocusStats,
+  DEEP_FOCUS_CONFIG_STORAGE_KEY,
+  DEEP_FOCUS_STATS_STORAGE_KEY,
+  isStrictSessionLockActive,
+  sanitizeDeepFocusConfig,
+  sanitizeDeepFocusProfile,
+  sanitizeDeepFocusStats,
+  type CustomLockPolicyConfig,
+  type DeepFocusConfig,
+  type DeepFocusNativeStatusSnapshot,
+  type DeepFocusPermissions,
+  type DeepFocusProfile,
+  type DeepFocusStats,
+  type InstalledAppInfo,
+  type LockPolicy,
+} from "./deep-focus";
 import {
   playGentleChime,
   shouldPlayTimerChime,
@@ -285,6 +321,25 @@ type Ctx = {
   completeOnboarding: () => void;
   replayOnboarding: () => void;
   exportDataJson: () => string;
+  // Deep Focus app blocking
+  deepFocusConfig: DeepFocusConfig;
+  deepFocusPermissions: DeepFocusPermissions;
+  deepFocusStats: DeepFocusStats;
+  deepFocusInstalledApps: InstalledAppInfo[];
+  deepFocusLoadingApps: boolean;
+  deepFocusBlockingNow: boolean;
+  deepFocusRevokedMidSession: boolean;
+  deepFocusStrictLockActive: boolean;
+  setDeepFocusEnabled: (enabled: boolean) => void;
+  setDeepFocusSelectedPackages: (packages: string[]) => void;
+  setDeepFocusLockPolicy: (policy: LockPolicy, customConfig?: CustomLockPolicyConfig) => void;
+  saveDeepFocusProfile: (profile: DeepFocusProfile, activate?: boolean) => void;
+  applyDeepFocusProfile: (profileId: string) => void;
+  deleteDeepFocusProfile: (profileId: string) => void;
+  refreshInstalledApps: () => Promise<void>;
+  refreshDeepFocusStatus: () => Promise<void>;
+  triggerDeepFocusEmergencyExit: () => Promise<void>;
+  clearDeepFocusData: () => Promise<void>;
 };
 
 const FocusCtx = createContext<Ctx | null>(null);
@@ -344,6 +399,19 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
   const [onboardingCompleted, setOnboardingCompleted] = useState(true);
 
+  // Deep Focus app blocking state (deterministic SSR defaults)
+  const [deepFocusConfig, setDeepFocusConfig] = useState<DeepFocusConfig>(
+    createDefaultDeepFocusConfig,
+  );
+  const [deepFocusPermissions, setDeepFocusPermissions] = useState<DeepFocusPermissions>(
+    createDefaultDeepFocusPermissions,
+  );
+  const [deepFocusStats, setDeepFocusStats] = useState<DeepFocusStats>(createDefaultDeepFocusStats);
+  const [deepFocusInstalledApps, setDeepFocusInstalledApps] = useState<InstalledAppInfo[]>([]);
+  const [deepFocusLoadingApps, setDeepFocusLoadingApps] = useState(false);
+  const [deepFocusBlockingNow, setDeepFocusBlockingNow] = useState(false);
+  const [deepFocusRevokedMidSession, setDeepFocusRevokedMidSession] = useState(false);
+
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const sessionsRef = useRef(sessions);
@@ -360,6 +428,10 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   achievementUnlocksRef.current = achievementUnlocks;
   const syncingRef = useRef(false);
   const wasOfflineOrPendingRef = useRef(false);
+  const deepFocusConfigRef = useRef(deepFocusConfig);
+  deepFocusConfigRef.current = deepFocusConfig;
+  const deepFocusPermissionsRef = useRef(deepFocusPermissions);
+  deepFocusPermissionsRef.current = deepFocusPermissions;
 
   // Initial load from localStorage & IndexedDB
   useEffect(() => {
@@ -411,6 +483,17 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     setNotificationSupport(getNotificationSupport());
     setNotificationPermission(getPermissionState());
     setReady(true);
+
+    const storedDfConfig = sanitizeDeepFocusConfig(
+      loadJson<unknown>(DEEP_FOCUS_CONFIG_STORAGE_KEY, null),
+    );
+    deepFocusConfigRef.current = storedDfConfig;
+    setDeepFocusConfig(storedDfConfig);
+
+    const storedDfStats = sanitizeDeepFocusStats(
+      loadJson<unknown>(DEEP_FOCUS_STATS_STORAGE_KEY, null),
+    );
+    setDeepFocusStats(storedDfStats);
 
     if (isCapacitorNative()) {
       void hideNativeSplashScreen();
@@ -483,6 +566,85 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (ready) localStorage.setItem("focus.challenges", JSON.stringify(claimedChallenges));
   }, [claimedChallenges, ready]);
+  useEffect(() => {
+    if (ready) {
+      localStorage.setItem(DEEP_FOCUS_CONFIG_STORAGE_KEY, JSON.stringify(deepFocusConfig));
+    }
+  }, [deepFocusConfig, ready]);
+  useEffect(() => {
+    if (ready) {
+      localStorage.setItem(DEEP_FOCUS_STATS_STORAGE_KEY, JSON.stringify(deepFocusStats));
+    }
+  }, [deepFocusStats, ready]);
+
+  const applyNativeDeepFocusSnapshot = useCallback((snapshot: DeepFocusNativeStatusSnapshot) => {
+    setDeepFocusPermissions(snapshot.permissions);
+    setDeepFocusStats(sanitizeDeepFocusStats(snapshot.stats));
+    setDeepFocusBlockingNow(Boolean(snapshot.blockingNow));
+    setDeepFocusRevokedMidSession(Boolean(snapshot.permissionRevokedMidSession));
+    setDeepFocusConfig((prev) => {
+      const next = sanitizeDeepFocusConfig({
+        enabled: snapshot.enabled,
+        selectedPackages: snapshot.selectedPackages,
+        lockPolicy: snapshot.lockPolicy,
+        customConfig: snapshot.customConfig,
+        profiles: snapshot.profiles?.length ? snapshot.profiles : prev.profiles,
+        activeProfileId: snapshot.activeProfileId || prev.activeProfileId,
+      });
+      deepFocusConfigRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const refreshDeepFocusStatus = useCallback(async () => {
+    if (!isCapacitorAndroid()) return;
+    const [status, perms] = await Promise.all([
+      getDeepFocusStatusNative(),
+      checkDeepFocusPermissionsNative(),
+    ]);
+    setDeepFocusPermissions(perms);
+    if (status) {
+      applyNativeDeepFocusSnapshot(status);
+    } else {
+      const stats = await getDeepFocusStatsNative();
+      setDeepFocusStats(sanitizeDeepFocusStats(stats));
+    }
+  }, [applyNativeDeepFocusSnapshot]);
+
+  const refreshInstalledApps = useCallback(async () => {
+    if (!isCapacitorAndroid()) {
+      setDeepFocusInstalledApps([]);
+      return;
+    }
+    setDeepFocusLoadingApps(true);
+    try {
+      const apps = await getInstalledAppsNative(true);
+      setDeepFocusInstalledApps(apps);
+    } finally {
+      setDeepFocusLoadingApps(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!ready || !isCapacitorAndroid()) return;
+    let active = true;
+    void refreshDeepFocusStatus();
+    let unsub: (() => void) | undefined;
+    void registerDeepFocusListeners({
+      onStatusChanged: (snapshot) => {
+        if (active) applyNativeDeepFocusSnapshot(snapshot);
+      },
+      onAttemptBlocked: () => {
+        if (active) void refreshDeepFocusStatus();
+      },
+    }).then((fn) => {
+      unsub = fn;
+    });
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, [ready, applyNativeDeepFocusSnapshot, refreshDeepFocusStatus]);
 
   // App Light / Dark theme + native Android status bar styling
   useEffect(() => {
@@ -878,6 +1040,9 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           void refreshPermissionState().then((perm) => {
             if (active) setNotificationPermission(perm);
           });
+          if (isCapacitorAndroid()) {
+            void refreshDeepFocusStatus();
+          }
         } else {
           setNotificationPermission(getPermissionState());
         }
@@ -897,6 +1062,9 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           void refreshPermissionState().then((perm) => {
             if (active) setNotificationPermission(perm);
           });
+          if (isCapacitorAndroid()) {
+            void refreshDeepFocusStatus();
+          }
           void probeAndSync();
         },
       }).then((unsub) => {
@@ -918,7 +1086,14 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       removeNativeAppListener?.();
       window.clearInterval(intervalId);
     };
-  }, [ready, triggerSync, serverOnline, syncNotificationPrefsNow, reconcileWithNativeTimerState]);
+  }, [
+    ready,
+    triggerSync,
+    serverOnline,
+    syncNotificationPrefsNow,
+    reconcileWithNativeTimerState,
+    refreshDeepFocusStatus,
+  ]);
 
   // Sync automatically when user finishes signing in
   useEffect(() => {
@@ -1042,6 +1217,12 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         status: timer.kind === "break" ? "idle" : "completed",
         label: timer.label,
       });
+      void stopDeepFocusNative({
+        completed: timer.kind === "focus",
+        abandoned: false,
+      }).then((snap) => {
+        if (snap) applyNativeDeepFocusSnapshot(snap);
+      });
     }
 
     if (timer.kind === "break") {
@@ -1102,7 +1283,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         nextStatus: "idle",
       });
     }
-  }, [now, timer, recordCompletedFocusSession]);
+  }, [now, timer, recordCompletedFocusSession, applyNativeDeepFocusSnapshot]);
 
   const left = running ? remainingMs(timer.endAt, now) : timer.leftMs;
 
@@ -1398,6 +1579,21 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         leftMs: cur.focusMinutes * 60000,
         scheduleVersion,
       });
+      const df = deepFocusConfigRef.current;
+      if (df.enabled && df.selectedPackages.length > 0) {
+        void startDeepFocusNative({
+          sessionId,
+          label: cur.label,
+          minutes: cur.focusMinutes,
+          startedAt: n,
+          endAt,
+          lockPolicy: df.lockPolicy,
+          customConfig: df.customConfig,
+          packages: df.selectedPackages,
+        }).then((snap) => {
+          if (snap) applyNativeDeepFocusSnapshot(snap);
+        });
+      }
     } else {
       const np = notificationPrefsRef.current;
       if (np.enabled && (getPermissionState() === "granted" || isCapacitorNative())) {
@@ -1426,7 +1622,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         }
       }
     }
-  }, [updateTimerSync]);
+  }, [updateTimerSync, applyNativeDeepFocusSnapshot]);
 
   const startBreak = useCallback(() => {
     const n = Date.now();
@@ -1512,6 +1708,16 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const pause = useCallback(() => {
     const cur = timerRef.current;
     if (cur.status !== "running") return;
+    if (
+      !canPauseSessionFreely({
+        config: deepFocusConfigRef.current,
+        timerKind: cur.kind,
+        isAndroid: isCapacitorAndroid(),
+        permissions: deepFocusPermissionsRef.current,
+      })
+    ) {
+      return;
+    }
     if (settingsRef.current.haptics) {
       void triggerNativeHaptic("light");
     }
@@ -1532,6 +1738,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         leftMs: leftMsNow,
         scheduleVersion,
       });
+      void pauseDeepFocusNative(leftMsNow);
     } else {
       const np = notificationPrefsRef.current;
       if (np.enabled && np.sessionOngoing && getPermissionState() === "granted") {
@@ -1581,6 +1788,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         leftMs: cur.leftMs,
         scheduleVersion,
       });
+      void resumeDeepFocusNative(endAt, cur.leftMs);
     } else {
       const np = notificationPrefsRef.current;
       if (np.enabled && (getPermissionState() === "granted" || isCapacitorNative())) {
@@ -1627,6 +1835,17 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
   const reset = useCallback(() => {
     const cur = timerRef.current;
+    if (
+      isStrictSessionLockActive({
+        config: deepFocusConfigRef.current,
+        timerKind: cur.kind,
+        timerStatus: cur.status,
+        isAndroid: isCapacitorAndroid(),
+        permissions: deepFocusPermissionsRef.current,
+      })
+    ) {
+      return;
+    }
     const scheduleVersion = (cur.scheduleVersion ?? 0) + 1;
     if (settingsRef.current.haptics) {
       void triggerNativeHaptic("warning");
@@ -1638,6 +1857,12 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         status: "idle",
         label: cur.label,
       });
+      void stopDeepFocusNative({
+        completed: false,
+        abandoned: cur.kind === "focus" && cur.status !== "idle",
+      }).then((snap) => {
+        if (snap) applyNativeDeepFocusSnapshot(snap);
+      });
     } else {
       void cancelSessionScheduleOnServer({
         ...(cur.sessionId ? { sessionId: cur.sessionId } : {}),
@@ -1646,10 +1871,21 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       });
     }
     updateTimerSync((t) => idle(t.focusMinutes, t.label, scheduleVersion));
-  }, [updateTimerSync]);
+  }, [updateTimerSync, applyNativeDeepFocusSnapshot]);
 
   const end = useCallback(() => {
     const cur = timerRef.current;
+    if (
+      isStrictSessionLockActive({
+        config: deepFocusConfigRef.current,
+        timerKind: cur.kind,
+        timerStatus: cur.status,
+        isAndroid: isCapacitorAndroid(),
+        permissions: deepFocusPermissionsRef.current,
+      })
+    ) {
+      return;
+    }
     const scheduleVersion = (cur.scheduleVersion ?? 0) + 1;
     if (settingsRef.current.haptics) {
       void triggerNativeHaptic("warning");
@@ -1661,6 +1897,12 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         status: "idle",
         label: cur.label,
       });
+      void stopDeepFocusNative({
+        completed: false,
+        abandoned: cur.kind === "focus" && cur.status !== "idle",
+      }).then((snap) => {
+        if (snap) applyNativeDeepFocusSnapshot(snap);
+      });
     } else {
       void cancelSessionScheduleOnServer({
         ...(cur.sessionId ? { sessionId: cur.sessionId } : {}),
@@ -1669,7 +1911,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       });
     }
     updateTimerSync((t) => idle(t.focusMinutes, t.label, scheduleVersion));
-  }, [updateTimerSync]);
+  }, [updateTimerSync, applyNativeDeepFocusSnapshot]);
 
   const dismiss = useCallback(() => {
     const cur = timerRef.current;
@@ -1682,6 +1924,182 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     }
     updateTimerSync((t) => idle(t.focusMinutes, t.label, (cur.scheduleVersion ?? 0) + 1));
   }, [updateTimerSync]);
+
+  const isStrictLockCurrentlyEnforced = useCallback(() => {
+    const cur = timerRef.current;
+    return isStrictSessionLockActive({
+      config: deepFocusConfigRef.current,
+      timerKind: cur.kind,
+      timerStatus: cur.status,
+      isAndroid: isCapacitorAndroid(),
+      permissions: deepFocusPermissionsRef.current,
+    });
+  }, []);
+
+  const setDeepFocusEnabled = useCallback(
+    (enabled: boolean) => {
+      if (!enabled && isStrictLockCurrentlyEnforced()) return;
+      setDeepFocusConfig((prev) => {
+        const next = { ...prev, enabled };
+        deepFocusConfigRef.current = next;
+        return next;
+      });
+      if (isCapacitorAndroid()) {
+        void setDeepFocusEnabledNative(enabled);
+      }
+    },
+    [isStrictLockCurrentlyEnforced],
+  );
+
+  const setDeepFocusSelectedPackages = useCallback(
+    (packages: string[]) => {
+      const deduped = Array.from(new Set(packages.map((p) => p.trim()).filter(Boolean)));
+      if (isStrictLockCurrentlyEnforced()) {
+        const existing = deepFocusConfigRef.current.selectedPackages;
+        if (existing.some((pkg) => !deduped.includes(pkg))) {
+          return;
+        }
+      }
+      setDeepFocusConfig((prev) => {
+        const next = { ...prev, selectedPackages: deduped };
+        deepFocusConfigRef.current = next;
+        return next;
+      });
+      if (isCapacitorAndroid()) {
+        void saveSelectedAppsNative(deduped);
+      }
+    },
+    [isStrictLockCurrentlyEnforced],
+  );
+
+  const setDeepFocusLockPolicy = useCallback(
+    (lockPolicy: LockPolicy, customConfig?: CustomLockPolicyConfig) => {
+      if (isStrictLockCurrentlyEnforced()) return;
+      setDeepFocusConfig((prev) => {
+        const nextCustom = customConfig ?? prev.customConfig;
+        const next = { ...prev, lockPolicy, customConfig: nextCustom };
+        deepFocusConfigRef.current = next;
+        if (isCapacitorAndroid()) {
+          void saveDeepFocusLockPolicyNative(lockPolicy, nextCustom);
+        }
+        return next;
+      });
+    },
+    [isStrictLockCurrentlyEnforced],
+  );
+
+  const saveDeepFocusProfile = useCallback(
+    (rawProfile: DeepFocusProfile, activate = false) => {
+      const sanitized = sanitizeDeepFocusProfile(rawProfile);
+      if (!sanitized) return;
+      const lockedNow = isStrictLockCurrentlyEnforced();
+      const shouldActivate = activate && !lockedNow;
+      setDeepFocusConfig((prev) => {
+        const idx = prev.profiles.findIndex((p) => p.id === sanitized.id);
+        const profiles =
+          idx >= 0
+            ? prev.profiles.map((p, i) => (i === idx ? sanitized : p))
+            : [...prev.profiles, sanitized];
+        const next: DeepFocusConfig = shouldActivate
+          ? {
+              ...prev,
+              profiles,
+              activeProfileId: sanitized.id,
+              selectedPackages: sanitized.packages,
+              lockPolicy: sanitized.lockPolicy,
+              customConfig: sanitized.customConfig,
+            }
+          : { ...prev, profiles };
+        deepFocusConfigRef.current = next;
+        return next;
+      });
+      if (isCapacitorAndroid()) {
+        void saveDeepFocusProfileNative(sanitized, shouldActivate);
+      }
+    },
+    [isStrictLockCurrentlyEnforced],
+  );
+
+  const applyDeepFocusProfile = useCallback(
+    (profileId: string) => {
+      if (isStrictLockCurrentlyEnforced()) return;
+      setDeepFocusConfig((prev) => {
+        const found = prev.profiles.find((p) => p.id === profileId);
+        if (!found) return prev;
+        const next: DeepFocusConfig = {
+          ...prev,
+          activeProfileId: found.id,
+          selectedPackages: found.packages,
+          lockPolicy: found.lockPolicy,
+          customConfig: found.customConfig,
+        };
+        deepFocusConfigRef.current = next;
+        if (isCapacitorAndroid()) {
+          void saveSelectedAppsNative(found.packages);
+          void saveDeepFocusLockPolicyNative(found.lockPolicy, found.customConfig);
+        }
+        return next;
+      });
+    },
+    [isStrictLockCurrentlyEnforced],
+  );
+
+  const deleteDeepFocusProfile = useCallback((profileId: string) => {
+    setDeepFocusConfig((prev) => {
+      const profiles = prev.profiles.filter((p) => p.id !== profileId);
+      const next = {
+        ...prev,
+        profiles,
+        activeProfileId: prev.activeProfileId === profileId ? null : prev.activeProfileId,
+      };
+      deepFocusConfigRef.current = next;
+      return next;
+    });
+    if (isCapacitorAndroid()) {
+      void deleteDeepFocusProfileNative(profileId);
+    }
+  }, []);
+
+  const triggerDeepFocusEmergencyExit = useCallback(async () => {
+    const cur = timerRef.current;
+    const scheduleVersion = (cur.scheduleVersion ?? 0) + 1;
+    if (isCapacitorAndroid()) {
+      const snap = await emergencyExitDeepFocusNative();
+      if (snap) applyNativeDeepFocusSnapshot(snap);
+      void stopNativeTimerService({
+        focusMinutes: cur.focusMinutes,
+        status: "idle",
+        label: cur.label,
+      });
+    } else {
+      setDeepFocusStats((prev) => ({
+        ...prev,
+        abandonedSessions: prev.abandonedSessions + 1,
+        strictEmergencyExits: prev.strictEmergencyExits + 1,
+      }));
+    }
+    setDeepFocusBlockingNow(false);
+    updateTimerSync((t) => idle(t.focusMinutes, t.label, scheduleVersion));
+  }, [applyNativeDeepFocusSnapshot, updateTimerSync]);
+
+  const clearDeepFocusData = useCallback(async () => {
+    if (isStrictLockCurrentlyEnforced()) return;
+    const defConfig = createDefaultDeepFocusConfig();
+    const defStats = createDefaultDeepFocusStats();
+    deepFocusConfigRef.current = defConfig;
+    setDeepFocusConfig(defConfig);
+    setDeepFocusStats(defStats);
+    setDeepFocusBlockingNow(false);
+    setDeepFocusRevokedMidSession(false);
+    if (typeof window !== "undefined") {
+      localStorage.removeItem(DEEP_FOCUS_CONFIG_STORAGE_KEY);
+      localStorage.removeItem(DEEP_FOCUS_STATS_STORAGE_KEY);
+    }
+    if (isCapacitorAndroid()) {
+      await clearDeepFocusDataNative();
+      await refreshDeepFocusStatus();
+    }
+  }, [isStrictLockCurrentlyEnforced, refreshDeepFocusStatus]);
 
   // Handle notificationclick actions via SW messages and launch URL params
   useEffect(() => {
@@ -1849,6 +2267,19 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     setOnboardingCompleted(false);
   }, []);
 
+  const deepFocusStrictLockActive = useMemo(
+    () =>
+      ready &&
+      isStrictSessionLockActive({
+        config: deepFocusConfig,
+        timerKind: timer.kind,
+        timerStatus: timer.status,
+        isAndroid: isCapacitorAndroid(),
+        permissions: deepFocusPermissions,
+      }),
+    [ready, deepFocusConfig, timer.kind, timer.status, deepFocusPermissions],
+  );
+
   const exportDataJson = useCallback(() => {
     return JSON.stringify(
       {
@@ -1859,11 +2290,12 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         sessions: sessionsRef.current,
         achievementUnlocks: achievementUnlocksRef.current,
         claimedChallenges,
+        deepFocusStats,
       },
       null,
       2,
     );
-  }, [claimedChallenges]);
+  }, [claimedChallenges, deepFocusStats]);
 
   const value = useMemo<Ctx>(
     () => ({
@@ -1937,6 +2369,24 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       completeOnboarding,
       replayOnboarding,
       exportDataJson,
+      deepFocusConfig,
+      deepFocusPermissions,
+      deepFocusStats,
+      deepFocusInstalledApps,
+      deepFocusLoadingApps,
+      deepFocusBlockingNow,
+      deepFocusRevokedMidSession,
+      deepFocusStrictLockActive,
+      setDeepFocusEnabled,
+      setDeepFocusSelectedPackages,
+      setDeepFocusLockPolicy,
+      saveDeepFocusProfile,
+      applyDeepFocusProfile,
+      deleteDeepFocusProfile,
+      refreshInstalledApps,
+      refreshDeepFocusStatus,
+      triggerDeepFocusEmergencyExit,
+      clearDeepFocusData,
     }),
     [
       ready,
@@ -1998,6 +2448,24 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       completeOnboarding,
       replayOnboarding,
       exportDataJson,
+      deepFocusConfig,
+      deepFocusPermissions,
+      deepFocusStats,
+      deepFocusInstalledApps,
+      deepFocusLoadingApps,
+      deepFocusBlockingNow,
+      deepFocusRevokedMidSession,
+      deepFocusStrictLockActive,
+      setDeepFocusEnabled,
+      setDeepFocusSelectedPackages,
+      setDeepFocusLockPolicy,
+      saveDeepFocusProfile,
+      applyDeepFocusProfile,
+      deleteDeepFocusProfile,
+      refreshInstalledApps,
+      refreshDeepFocusStatus,
+      triggerDeepFocusEmergencyExit,
+      clearDeepFocusData,
     ],
   );
 
