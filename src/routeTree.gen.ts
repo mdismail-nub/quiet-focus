@@ -10,12 +10,32 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as DeepFocusRouteImport } from './routes/deep-focus'
+import { Route as LeaderboardRouteImport } from './routes/leaderboard'
+import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as ProgressRouteImport } from './routes/progress'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as SocialRouteImport } from './routes/social'
+import { Route as WidgetsRouteImport } from './routes/widgets'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeepFocusRoute = DeepFocusRouteImport.update({
+  id: '/deep-focus',
+  path: '/deep-focus',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LeaderboardRoute = LeaderboardRouteImport.update({
+  id: '/leaderboard',
+  path: '/leaderboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NotificationsRoute = NotificationsRouteImport.update({
+  id: '/notifications',
+  path: '/notifications',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProgressRoute = ProgressRouteImport.update({
@@ -28,35 +48,90 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SocialRoute = SocialRouteImport.update({
+  id: '/social',
+  path: '/social',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WidgetsRoute = WidgetsRouteImport.update({
+  id: '/widgets',
+  path: '/widgets',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/deep-focus': typeof DeepFocusRoute
+  '/leaderboard': typeof LeaderboardRoute
+  '/notifications': typeof NotificationsRoute
   '/progress': typeof ProgressRoute
   '/settings': typeof SettingsRoute
+  '/social': typeof SocialRoute
+  '/widgets': typeof WidgetsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/deep-focus': typeof DeepFocusRoute
+  '/leaderboard': typeof LeaderboardRoute
+  '/notifications': typeof NotificationsRoute
   '/progress': typeof ProgressRoute
   '/settings': typeof SettingsRoute
+  '/social': typeof SocialRoute
+  '/widgets': typeof WidgetsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/deep-focus': typeof DeepFocusRoute
+  '/leaderboard': typeof LeaderboardRoute
+  '/notifications': typeof NotificationsRoute
   '/progress': typeof ProgressRoute
   '/settings': typeof SettingsRoute
+  '/social': typeof SocialRoute
+  '/widgets': typeof WidgetsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/progress' | '/settings'
+  fullPaths:
+    | '/'
+    | '/deep-focus'
+    | '/leaderboard'
+    | '/notifications'
+    | '/progress'
+    | '/settings'
+    | '/social'
+    | '/widgets'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/progress' | '/settings'
-  id: '__root__' | '/' | '/progress' | '/settings'
+  to:
+    | '/'
+    | '/deep-focus'
+    | '/leaderboard'
+    | '/notifications'
+    | '/progress'
+    | '/settings'
+    | '/social'
+    | '/widgets'
+  id:
+    | '__root__'
+    | '/'
+    | '/deep-focus'
+    | '/leaderboard'
+    | '/notifications'
+    | '/progress'
+    | '/settings'
+    | '/social'
+    | '/widgets'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  DeepFocusRoute: typeof DeepFocusRoute
+  LeaderboardRoute: typeof LeaderboardRoute
+  NotificationsRoute: typeof NotificationsRoute
   ProgressRoute: typeof ProgressRoute
   SettingsRoute: typeof SettingsRoute
+  SocialRoute: typeof SocialRoute
+  WidgetsRoute: typeof WidgetsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -66,6 +141,27 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/deep-focus': {
+      id: '/deep-focus'
+      path: '/deep-focus'
+      fullPath: '/deep-focus'
+      preLoaderRoute: typeof DeepFocusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/leaderboard': {
+      id: '/leaderboard'
+      path: '/leaderboard'
+      fullPath: '/leaderboard'
+      preLoaderRoute: typeof LeaderboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/notifications': {
+      id: '/notifications'
+      path: '/notifications'
+      fullPath: '/notifications'
+      preLoaderRoute: typeof NotificationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/progress': {
@@ -82,13 +178,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/social': {
+      id: '/social'
+      path: '/social'
+      fullPath: '/social'
+      preLoaderRoute: typeof SocialRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/widgets': {
+      id: '/widgets'
+      path: '/widgets'
+      fullPath: '/widgets'
+      preLoaderRoute: typeof WidgetsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  DeepFocusRoute: DeepFocusRoute,
+  LeaderboardRoute: LeaderboardRoute,
+  NotificationsRoute: NotificationsRoute,
   ProgressRoute: ProgressRoute,
   SettingsRoute: SettingsRoute,
+  SocialRoute: SocialRoute,
+  WidgetsRoute: WidgetsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

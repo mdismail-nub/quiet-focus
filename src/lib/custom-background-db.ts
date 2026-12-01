@@ -17,7 +17,7 @@ const DEFAULT_DIM = 0.4;
 const MIN_DIM = 0.15;
 const MAX_DIM = 0.75;
 
-const ALLOWED_IMAGE_EXT = /\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i;
+const ALLOWED_IMAGE_EXT = /\.(png|jpe?g|webp|gif|avif|bmp)$/i; // NOTE: no SVG — see processUploadedBackgroundFile
 
 let memoryFallback: StoredCustomBackground | null = null;
 
@@ -232,6 +232,13 @@ export async function processUploadedBackgroundFile(
   file: File,
 ): Promise<{ dataUrl: string; name: string }> {
   const mime = (file.type || "").toLowerCase();
+  // SVG is rejected even though it is an image: an SVG data: URL is XML, not
+  // pixels, and is passed through un-rasterised below. A crafted SVG could
+  // carry script / external references if it is ever rendered outside an
+  // <img> sandbox, so only raster formats are accepted.
+  if (mime === "image/svg+xml" || /\.svg$/i.test(file.name || "")) {
+    throw new Error("SVG images are not supported. Please choose a PNG, JPG, WebP, or GIF.");
+  }
   const isImage = mime.startsWith("image/") || ALLOWED_IMAGE_EXT.test(file.name || "");
   if (!isImage) {
     throw new Error("Please choose an image file (PNG, JPG, WebP, or GIF).");

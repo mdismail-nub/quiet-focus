@@ -36,7 +36,7 @@ import { NotificationOnboarding } from "@/components/NotificationOnboarding";
 import { CustomBackgroundControls } from "@/components/CustomBackgroundControls";
 import { BottomNav, Header, PillButton, Sheet } from "@/components/ui-kit";
 import { TimerRing } from "@/components/TimerRing";
-import { cn } from "@/lib/utils";
+import { cn, formatStreakDays, pluralize } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -226,7 +226,7 @@ function FocusScreen() {
                 )}
               >
                 <Flame className="size-3 text-primary" />
-                {currentStreak}d streak
+                {formatStreakDays(currentStreak)}
               </span>
             </div>
           )}
@@ -358,8 +358,8 @@ function FocusScreen() {
                   : isAndroid && !deepFocusCapable
                     ? "Deep Focus: Setup needed"
                     : isAndroid && f.deepFocusBlockingNow
-                      ? `Deep Focus: Active · ${f.deepFocusConfig.selectedPackages.length} apps`
-                      : `Deep Focus: ${f.deepFocusConfig.selectedPackages.length} apps · ${formatLockPolicyLabel(f.deepFocusConfig.lockPolicy).replace(" Mode", "")}`}
+                      ? `Deep Focus: Active · ${pluralize(f.deepFocusConfig.selectedPackages.length, "app")}`
+                      : `Deep Focus: ${pluralize(f.deepFocusConfig.selectedPackages.length, "app")} · ${formatLockPolicyLabel(f.deepFocusConfig.lockPolicy).replace(" Mode", "")}`}
               </span>
             </Link>
 

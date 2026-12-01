@@ -7,7 +7,7 @@ import { getWidgetStyleSpec, WIDGET_STYLES } from "@/lib/widgets";
 import { isCapacitorAndroid, requestPinNativeWidget } from "@/lib/capacitor-native";
 import { CloudMascot } from "@/components/CloudMascot";
 import { Card, Header, LogoMark, PillButton } from "@/components/ui-kit";
-import { cn } from "@/lib/utils";
+import { cn, formatStreakDays } from "@/lib/utils";
 
 export const Route = createFileRoute("/widgets")({
   head: () => ({
@@ -171,7 +171,7 @@ export function WidgetsScreen() {
                   className="mt-1.5 text-xs font-medium tabular-nums"
                   style={{ color: style.mutedColor }}
                 >
-                  {todayMinutes}m today · {currentStreak}d streak
+                  {todayMinutes}m today · {formatStreakDays(currentStreak)}
                 </p>
               </div>
 
@@ -235,7 +235,7 @@ export function WidgetsScreen() {
                     style={{ backgroundColor: style.chipBg, color: style.chipText }}
                   >
                     <Flame className="size-3" style={{ color: style.accentColor }} />
-                    {currentStreak}d streak
+                    {formatStreakDays(currentStreak)}
                   </span>
                   <p
                     className="mt-1.5 text-[11px] font-medium tabular-nums"
@@ -319,7 +319,7 @@ export function WidgetsScreen() {
                   style={{ backgroundColor: style.chipBg, color: style.chipText }}
                 >
                   <Flame className="size-3.5" style={{ color: style.accentColor }} />
-                  {currentStreak} day streak
+                  {formatStreakDays(currentStreak)}
                 </span>
               </div>
 
@@ -438,10 +438,10 @@ export function WidgetsScreen() {
                 />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold text-foreground">
+                <span className="block text-sm font-semibold leading-snug text-foreground">
                   {opt.name}
                 </span>
-                <span className="block truncate text-[11px] text-muted-foreground">
+                <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">
                   {opt.description}
                 </span>
               </span>

@@ -308,6 +308,16 @@
 @layer base {
   * {
     border-color: var(--color-border);
+    /* App-like feel: no grey tap flash on touch devices. */
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html {
+    /* `manipulation` disables double-tap-to-zoom (the main cause of
+       accidental text selection on mobile) while keeping pinch-zoom
+       available, unlike user-scalable=no in the viewport meta tag. */
+    touch-action: manipulation;
+    overscroll-behavior-y: none;
   }
 
   body {
@@ -315,5 +325,25 @@
     color: var(--color-foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    /* No text selection on double / triple tap, long-press, or drag.
+       This is what makes the app feel native instead of like a web page.
+       Editable fields opt back in below, so typing / copy-paste still works. */
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  /* Editable content must stay selectable / editable. */
+  input,
+  textarea,
+  [contenteditable="true"],
+  [data-selectable="true"] {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+
+  img {
+    -webkit-user-drag: none;
   }
 }

@@ -59,8 +59,28 @@ function jsonResponse(payload: unknown, status = 200): Response {
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+      "x-frame-options": "DENY",
     },
   });
+}
+
+// Global push budget: per-installation limits are not enough on their own,
+// because installationId / installSecret are client-minted random values —
+// an attacker can mint unlimited identities and bypass a per-identity cap.
+// 300 push POSTs/minute across all clients is far above legitimate use
+// (one install makes a handful of calls per session) and bounds relay abuse.
+const GLOBAL_PUSH_WINDOW_MS = 60_000;
+const GLOBAL_PUSH_MAX = 300;
+const globalPushHits: number[] = [];
+function checkGlobalPushLimit(now: number): boolean {
+  while (globalPushHits.length > 0 && now - globalPushHits[0]! >= GLOBAL_PUSH_WINDOW_MS) {
+    globalPushHits.shift();
+  }
+  if (globalPushHits.length >= GLOBAL_PUSH_MAX) return false;
+  globalPushHits.push(now);
+  return true;
 }
 
 function readInstallationAuth(request: Request, body: Record<string, unknown>) {
@@ -83,6 +103,9 @@ async function handleApiRoute(request: Request): Promise<Response | null> {
 
   if (url.pathname.startsWith("/api/push/") && request.method === "POST") {
     const now = Date.now();
+    if (!checkGlobalPushLimit(now)) {
+      return jsonResponse({ ok: false, error: "Push service is busy. Please retry shortly." }, 429);
+    }
     const clientKey =
       request.headers.get("x-installation-id")?.slice(0, 64) ||
       request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
