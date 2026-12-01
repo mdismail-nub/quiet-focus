@@ -45,7 +45,7 @@ import {
   requestUsageAccessNative,
 } from "@/lib/capacitor-native";
 import { Card, Header, PillButton, Sheet } from "@/components/ui-kit";
-import { cn } from "@/lib/utils";
+import { cn, pluralize } from "@/lib/utils";
 
 export const Route = createFileRoute("/deep-focus")({
   head: () => ({
@@ -665,7 +665,8 @@ export function DeepFocusScreen() {
                   >
                     <span className="truncate text-sm font-semibold">{prof.name}</span>
                     <span className="text-xs text-muted-foreground">
-                      {prof.packages.length} apps · {formatLockPolicyLabel(prof.lockPolicy)}
+                      {pluralize(prof.packages.length, "app")} ·{" "}
+                      {formatLockPolicyLabel(prof.lockPolicy)}
                     </span>
                   </button>
                   <button

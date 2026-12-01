@@ -29,7 +29,7 @@ import { Card, Header, PillButton, Sheet, SyncStatusChip } from "@/components/ui
 import { PWAInstallSettingsControl } from "@/components/PWAControls";
 import { NotificationOnboarding } from "@/components/NotificationOnboarding";
 import { CustomBackgroundControls } from "@/components/CustomBackgroundControls";
-import { cn } from "@/lib/utils";
+import { cn, pluralize } from "@/lib/utils";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -444,7 +444,7 @@ function SettingsScreen() {
             f.ready && f.deepFocusConfig.enabled
               ? isAndroid && !hasLiveBlockingCapability(f.deepFocusPermissions)
                 ? "Setup needed · Open Accessibility Settings"
-                : `${f.deepFocusConfig.selectedPackages.length} apps · ${formatLockPolicyLabel(f.deepFocusConfig.lockPolicy)}`
+                : `${pluralize(f.deepFocusConfig.selectedPackages.length, "app")} · ${formatLockPolicyLabel(f.deepFocusConfig.lockPolicy)}`
               : isAndroid
                 ? "Pause distracting apps while focusing"
                 : "Available natively in Focus Android"

@@ -243,6 +243,21 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
 
+  // Defence in depth for the CSS `user-select: none` rule above: some
+  // Android WebViews / browsers still start a selection on double-tap or
+  // long-press. Block selection starts outside editable fields only, so
+  // inputs, textareas and [data-selectable] regions keep working.
+  useEffect(() => {
+    const onSelectStart = (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.("input, textarea, [contenteditable='true'], [data-selectable='true']"))
+        return;
+      e.preventDefault();
+    };
+    document.addEventListener("selectstart", onSelectStart);
+    return () => document.removeEventListener("selectstart", onSelectStart);
+  }, []);
+
   useEffect(() => {
     if (!isCapacitorNative()) return;
     let unsub: (() => void) | undefined;
@@ -318,7 +333,10 @@ function RootComponent() {
       <AppErrorBoundary>
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
         <FocusProvider>
-          <div className="mx-auto w-full max-w-xl px-5 sm:px-6">
+          {/* Bottom padding reserves room for the sticky BottomNav plus the
+              Android gesture bar / iOS home indicator, so the last card is
+              never hidden underneath the nav (see Progress Level card). */}
+          <div className="mx-auto w-full max-w-xl px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] sm:px-6">
             <SyncStatusBanner />
             <Outlet />
           </div>

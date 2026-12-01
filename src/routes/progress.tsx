@@ -211,16 +211,18 @@ function ProgressScreen() {
       {/* XP & Leveling */}
       <Card className="mt-3">
         <div className="flex items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
-              <Sparkles className="size-4 text-primary" strokeWidth={1.85} />
+              <Sparkles className="size-4 shrink-0 text-primary" strokeWidth={1.85} />
               <span className="text-xs font-semibold tracking-wide text-primary uppercase">
                 Level {levelInfo.level}
               </span>
             </div>
-            <p className="mt-0.5 text-xl font-semibold tracking-tight">{levelInfo.title}</p>
+            <p className="mt-0.5 text-xl font-semibold tracking-tight break-words">
+              {levelInfo.title}
+            </p>
           </div>
-          <div className="text-right">
+          <div className="shrink-0 text-right">
             <p className="text-lg font-bold tabular-nums">{levelInfo.totalXp} XP</p>
             <p className="text-xs text-muted-foreground tabular-nums">
               {levelInfo.isMax ? "Max level reached" : `${levelInfo.xpToNext} XP to next level`}
