@@ -297,8 +297,14 @@ class DeepFocusPlugin : Plugin() {
         }
     }
 
+    // Capacitor's Plugin base class already defines checkPermissions(PluginCall)
+    // (it reports Android runtime permission states). Our method intentionally
+    // replaces it with the Deep Focus permission snapshot, so it must be
+    // declared `override` — without it Kotlin refuses to compile
+    // ("'checkPermissions' hides member of supertype 'Plugin'") and the
+    // Android APK workflow fails at :app:compileDebugKotlin.
     @PluginMethod
-    fun checkPermissions(call: PluginCall) {
+    override fun checkPermissions(call: PluginCall) {
         call.resolve(DeepFocusManager.getPermissionSnapshot(context).toJSObject())
     }
 
