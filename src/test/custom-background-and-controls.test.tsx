@@ -40,6 +40,10 @@ vi.mock("@/lib/firebase", () => ({
   auth: {},
   googleProvider: {},
   testConnection: vi.fn().mockResolvedValue(undefined),
+  ensureAuthPersistence: vi.fn().mockResolvedValue(undefined),
+  checkGoogleRedirectResult: vi.fn().mockResolvedValue(null),
+  signInWithGoogleRedirectFallback: vi.fn().mockResolvedValue(undefined),
+  isPopupBlockedAuthError: vi.fn(() => false),
   formatFirebaseAuthError: vi.fn(() => null),
   formatUserErrorMessage: vi.fn((_err: unknown, fallback: string) => fallback),
 }));
@@ -47,6 +51,8 @@ vi.mock("@/lib/firebase", () => ({
 vi.mock("@/lib/sync-service", () => ({
   checkServerConnectivity: vi.fn().mockResolvedValue(true),
   enqueuePendingSession: vi.fn(() => []),
+  fetchUserCloudSessions: vi.fn().mockResolvedValue([]),
+  mergeSessionsLocalAndCloud: vi.fn((local: unknown[]) => local),
   loadSyncQueue: vi.fn(() => []),
   saveSyncQueue: vi.fn(),
   syncPendingSessions: vi.fn(),

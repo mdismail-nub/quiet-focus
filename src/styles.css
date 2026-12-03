@@ -320,22 +320,29 @@
     overscroll-behavior-y: none;
   }
 
-  body {
-    background-color: var(--color-background);
-    color: var(--color-foreground);
-    font-family: var(--font-sans);
-    -webkit-font-smoothing: antialiased;
-    /* No text selection on double / triple tap, long-press, or drag.
-       This is what makes the app feel native instead of like a web page.
-       Editable fields opt back in below, so typing / copy-paste still works. */
+  body,
+  button,
+  [role="button"],
+  nav,
+  header,
+  img,
+  svg {
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
   }
 
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
   /* Editable content must stay selectable / editable. */
   input,
   textarea,
+  select,
   [contenteditable="true"],
   [data-selectable="true"] {
     -webkit-user-select: text;
@@ -343,7 +350,14 @@
     -webkit-touch-callout: default;
   }
 
-  img {
+  img,
+  svg {
     -webkit-user-drag: none;
+    user-drag: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
   }
 }

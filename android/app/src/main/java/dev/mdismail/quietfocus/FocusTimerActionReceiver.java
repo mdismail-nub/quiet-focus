@@ -21,14 +21,14 @@ public class FocusTimerActionReceiver extends BroadcastReceiver {
 
         Intent serviceIntent = new Intent(context, FocusTimerService.class);
         if (ACTION_PAUSE.equals(action)) {
-            if (DeepFocusManager.shouldHideNotificationControls(context)) return;
+            if (DeepFocusManager.shouldBlockPauseControl(context)) return;
             serviceIntent.setAction(FocusTimerService.ACTION_PAUSE);
             startServiceCompat(context, serviceIntent);
         } else if (ACTION_RESUME.equals(action)) {
             serviceIntent.setAction(FocusTimerService.ACTION_RESUME);
             startServiceCompat(context, serviceIntent);
         } else if (ACTION_STOP.equals(action)) {
-            if (DeepFocusManager.shouldHideNotificationControls(context)) return;
+            if (DeepFocusManager.shouldBlockEndEarlyControl(context)) return;
             serviceIntent.setAction(FocusTimerService.ACTION_STOP);
             try {
                 context.startService(serviceIntent);

@@ -8,15 +8,26 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from "firebase/auth";
+import {
+  deleteUser,
+  onAuthStateChanged,
+  reauthenticateWithPopup,
+  signInWithPopup,
+  signOut,
+  type User,
+} from "firebase/auth";
 import { remainingMs, type Session } from "./stats";
 import { startAmbient, type Ambient } from "./ambient";
 import { clampAmbientVolume, updateLiveAmbientVolume } from "./ambient-controls";
 import {
   auth,
+  checkGoogleRedirectResult,
+  ensureAuthPersistence,
   formatFirebaseAuthError,
   formatUserErrorMessage,
   googleProvider,
+  isPopupBlockedAuthError,
+  signInWithGoogleRedirectFallback,
   testConnection,
 } from "./firebase";
 import {
@@ -37,11 +48,18 @@ import {
 import {
   checkServerConnectivity,
   enqueuePendingSession,
+  fetchUserCloudSessions,
   loadSyncQueue,
+  mergeSessionsLocalAndCloud,
   saveSyncQueue,
   syncPendingSessions,
 } from "./sync-service";
-import { ensureUserProfile, updateUserProfile, type UserProfileData } from "./social-service";
+import {
+  deleteAccountCloudDocs,
+  ensureUserProfile,
+  updateUserProfile,
+  type UserProfileData,
+} from "./social-service";
 import {
   buildBreakCompletePayload,
   buildBreakStartPayload,
@@ -266,10 +284,18 @@ type Ctx = {
   authReady: boolean;
   user: User | null;
   profile: UserProfileData | null;
+  profileLoading: boolean;
+  profileError: string | null;
   authError: string | null;
+  authErrorCode: string | null;
+  clearAuthError: () => void;
+  popupBlockedOfferRedirect: boolean;
   signingIn: boolean;
   signInWithGoogle: () => Promise<void>;
+  signInWithGoogleRedirect: () => Promise<void>;
   signOutAccount: () => Promise<void>;
+  retryProfileInit: () => Promise<void>;
+  deleteAccountAndData: () => Promise<void>;
   saveProfileChanges: (updates: {
     username?: string;
     avatarId?: AvatarId;
@@ -373,7 +399,11 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfileData | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
+  const [popupBlockedOfferRedirect, setPopupBlockedOfferRedirect] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
 
   // Sync & connectivity state
@@ -699,42 +729,115 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     return () => mq.removeEventListener("change", apply);
   }, [settings.theme]);
 
-  // Firebase Auth listener
+  const hydrateUserProfileAndCloudSessions = useCallback(
+    async (targetUser: User, isCancelled?: () => boolean) => {
+      if (!targetUser.emailVerified) {
+        setProfile(null);
+        setProfileLoading(false);
+        setProfileError(
+          "Your Google account email is not verified yet. Cloud sync requires a verified email address.",
+        );
+        return;
+      }
+
+      setProfileLoading(true);
+      setProfileError(null);
+      try {
+        const prof = await ensureUserProfile(targetUser, settingsRef.current.dailyGoal);
+        if (isCancelled?.()) return;
+        setProfile(prof);
+        setProfileError(null);
+
+        try {
+          const cloudSessions = await fetchUserCloudSessions(targetUser.uid);
+          if (isCancelled?.()) return;
+          if (cloudSessions.length > 0) {
+            const merged = mergeSessionsLocalAndCloud(sessionsRef.current, cloudSessions);
+            sessionsRef.current = merged;
+            completedSessionIdsRef.current = new Set(merged.map((s) => s.id));
+            setSessions(merged);
+
+            const cloudIdSet = new Set(cloudSessions.map((c) => c.id));
+            const existingQueue = loadSyncQueue();
+            const filteredQueue = existingQueue.filter((q) => !cloudIdSet.has(q.sessionId));
+            if (filteredQueue.length !== existingQueue.length) {
+              saveSyncQueue(filteredQueue);
+              setSyncQueue(filteredQueue);
+            }
+          }
+        } catch {
+          // Best-effort cloud history hydration; keep local sessions intact
+        }
+      } catch (err) {
+        if (isCancelled?.()) return;
+        setProfile(null);
+        setProfileError(
+          formatUserErrorMessage(
+            err,
+            "Signed in, but your cloud profile could not be initialized yet. Retry below.",
+          ),
+        );
+      } finally {
+        if (!isCancelled?.()) setProfileLoading(false);
+      }
+    },
+    [],
+  );
+
+  // Firebase Auth listener + redirect fallback completion
   useEffect(() => {
     let active = true;
+    const isCancelled = () => !active;
+
+    void ensureAuthPersistence().then(() =>
+      checkGoogleRedirectResult().catch((err) => {
+        if (!active) return;
+        const friendly = formatFirebaseAuthError(err);
+        if (friendly !== null) {
+          const code =
+            typeof err === "object" && err !== null && "code" in err
+              ? String((err as { code?: unknown }).code)
+              : null;
+          setAuthErrorCode(code);
+          setAuthError(friendly);
+        }
+      }),
+    );
+
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       if (!active) return;
       setUser(nextUser);
       setAuthError(null);
+      setAuthErrorCode(null);
+      setPopupBlockedOfferRedirect(false);
       if (nextUser) {
         void testConnection();
-        try {
-          const prof = await ensureUserProfile(nextUser, settingsRef.current.dailyGoal);
-          if (active) setProfile(prof);
-        } catch (err) {
-          if (active) setAuthError(formatUserErrorMessage(err, "Could not load your profile."));
-        }
+        setAuthReady(true);
+        await hydrateUserProfileAndCloudSessions(nextUser, isCancelled);
       } else {
         setProfile(null);
+        setProfileError(null);
+        setProfileLoading(false);
+        if (active) setAuthReady(true);
       }
-      if (active) setAuthReady(true);
     });
     return () => {
       active = false;
       unsub();
     };
-  }, []);
+  }, [hydrateUserProfileAndCloudSessions]);
 
   const refreshProfile = useCallback(async () => {
     const u = userRef.current;
     if (!u) return;
-    try {
-      const prof = await ensureUserProfile(u, settingsRef.current.dailyGoal);
-      setProfile(prof);
-    } catch {
-      // Best-effort refresh
-    }
-  }, []);
+    await hydrateUserProfileAndCloudSessions(u);
+  }, [hydrateUserProfileAndCloudSessions]);
+
+  const retryProfileInit = useCallback(async () => {
+    const u = userRef.current;
+    if (!u) return;
+    await hydrateUserProfileAndCloudSessions(u);
+  }, [hydrateUserProfileAndCloudSessions]);
 
   const triggerSync = useCallback(async () => {
     if (syncingRef.current) return;
@@ -770,6 +873,11 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     setLastSyncError(null);
 
     try {
+      // Ensure profile exists before syncing queued sessions
+      if (!profile) {
+        await hydrateUserProfileAndCloudSessions(u);
+      }
+
       const result = await syncPendingSessions({
         uid: u.uid,
         allSessions: sessionsRef.current,
@@ -810,7 +918,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     } finally {
       syncingRef.current = false;
     }
-  }, [refreshProfile]);
+  }, [profile, hydrateUserProfileAndCloudSessions, refreshProfile]);
 
   const recordCompletedFocusSession = useCallback(
     (params: {
@@ -1321,7 +1429,9 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     }
   }, [now, timer, recordCompletedFocusSession, applyNativeDeepFocusSnapshot]);
 
-  const left = running ? remainingMs(timer.endAt, now) : timer.leftMs;
+  const left = running
+    ? Math.min(Math.max(1, timer.minutes) * 60000, remainingMs(timer.endAt, now))
+    : Math.min(Math.max(1, timer.minutes) * 60000, Math.max(0, timer.leftMs));
 
   const setSettings = useCallback((p: Partial<Settings>) => {
     setSettingsState((s) => {
@@ -1758,7 +1868,10 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     if (settingsRef.current.haptics) {
       void triggerNativeHaptic("light");
     }
-    const leftMsNow = remainingMs(cur.endAt, Date.now());
+    const leftMsNow = Math.min(
+      Math.max(1, cur.minutes) * 60000,
+      remainingMs(cur.endAt, Date.now()),
+    );
     const scheduleVersion = (cur.scheduleVersion ?? 0) + 1;
     const sessionId = cur.sessionId || createSessionId(Date.now());
 
@@ -2199,16 +2312,32 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
   const signingInRef = useRef(false);
 
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+    setAuthErrorCode(null);
+    setPopupBlockedOfferRedirect(false);
+  }, []);
+
   const signInWithGoogle = useCallback(async () => {
     if (signingInRef.current) return;
     signingInRef.current = true;
     setSigningIn(true);
     setAuthError(null);
+    setAuthErrorCode(null);
+    setPopupBlockedOfferRedirect(false);
     try {
+      await ensureAuthPersistence();
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
+      const blocked = isPopupBlockedAuthError(err);
+      if (blocked) setPopupBlockedOfferRedirect(true);
       const friendly = formatFirebaseAuthError(err);
       if (friendly !== null) {
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : null;
+        setAuthErrorCode(code);
         setAuthError(friendly);
       }
     } finally {
@@ -2217,15 +2346,79 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const signInWithGoogleRedirect = useCallback(async () => {
+    if (signingInRef.current) return;
+    signingInRef.current = true;
+    setSigningIn(true);
+    setAuthError(null);
+    setAuthErrorCode(null);
+    setPopupBlockedOfferRedirect(false);
+    try {
+      await signInWithGoogleRedirectFallback();
+    } catch (err) {
+      const friendly = formatFirebaseAuthError(err);
+      if (friendly !== null) {
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : null;
+        setAuthErrorCode(code);
+        setAuthError(friendly);
+      }
+      signingInRef.current = false;
+      setSigningIn(false);
+    }
+  }, []);
+
   const signOutAccount = useCallback(async () => {
     setAuthError(null);
+    setAuthErrorCode(null);
+    setProfileError(null);
+    setPopupBlockedOfferRedirect(false);
     try {
       await signOut(auth);
+      // Preserve local focus sessions & stats cleanly after sign-out
       setProfile(null);
     } catch (err) {
       setAuthError(formatUserErrorMessage(err, "Could not sign out cleanly."));
     }
   }, []);
+
+  const deleteAccountAndData = useCallback(async () => {
+    const current = auth.currentUser;
+    if (!current) {
+      throw new Error("Sign in to delete your cloud account.");
+    }
+    setAuthError(null);
+    try {
+      await deleteAccountCloudDocs(current.uid, profile);
+      try {
+        await deleteUser(current);
+      } catch (err) {
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : "";
+        if (code === "auth/requires-recent-login") {
+          await reauthenticateWithPopup(current, googleProvider);
+          await deleteAccountCloudDocs(current.uid, profile);
+          await deleteUser(current);
+        } else {
+          throw err;
+        }
+      }
+      setProfile(null);
+      setProfileError(null);
+      saveSyncQueue([]);
+      setSyncQueue([]);
+      setLeaderboardVersion((v) => v + 1);
+    } catch (err) {
+      const msg =
+        formatFirebaseAuthError(err) ?? formatUserErrorMessage(err, "Could not delete account.");
+      setAuthError(msg);
+      throw new Error(msg);
+    }
+  }, [profile]);
 
   const saveProfileChanges = useCallback(
     async (updates: {
@@ -2246,7 +2439,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     [profile, setSettings],
   );
 
-  const effectiveNow = ready ? now || Date.now() : 0;
+  const effectiveNow = ready ? now || Date.now() : 43_200_000;
 
   const gamification = useMemo(
     () =>
@@ -2378,10 +2571,18 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       authReady,
       user,
       profile,
+      profileLoading,
+      profileError,
       authError,
+      authErrorCode,
+      clearAuthError,
+      popupBlockedOfferRedirect,
       signingIn,
       signInWithGoogle,
+      signInWithGoogleRedirect,
       signOutAccount,
+      retryProfileInit,
+      deleteAccountAndData,
       saveProfileChanges,
       refreshProfile,
       serverOnline,
@@ -2461,10 +2662,18 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       authReady,
       user,
       profile,
+      profileLoading,
+      profileError,
       authError,
+      authErrorCode,
+      clearAuthError,
+      popupBlockedOfferRedirect,
       signingIn,
       signInWithGoogle,
+      signInWithGoogleRedirect,
       signOutAccount,
+      retryProfileInit,
+      deleteAccountAndData,
       saveProfileChanges,
       refreshProfile,
       serverOnline,

@@ -59,6 +59,9 @@ public class FocusTimerService extends Service {
 
         String action = intent != null ? intent.getAction() : ACTION_RESUME;
         if (ACTION_STOP.equals(action)) {
+            if (DeepFocusManager.shouldBlockEndEarlyControl(this)) {
+                return START_STICKY;
+            }
             handler.removeCallbacks(usagePollRunnable);
             cancelCompletionCallbacksAndAlarm(this);
             FocusNativeState.saveTimerState(
@@ -87,6 +90,9 @@ public class FocusTimerService extends Service {
         }
 
         if (ACTION_PAUSE.equals(action)) {
+            if (DeepFocusManager.shouldBlockPauseControl(this)) {
+                return START_STICKY;
+            }
             handler.removeCallbacks(completionRunnable);
             cancelCompletionAlarm(this);
             long now = System.currentTimeMillis();
@@ -333,20 +339,22 @@ public class FocusTimerService extends Service {
             }
         }
 
-        if (!DeepFocusManager.shouldHideNotificationControls(this)) {
-            if (running) {
+        if (running) {
+            if (!DeepFocusManager.shouldBlockPauseControl(this)) {
                 builder.addAction(
                     0,
                     "Pause",
                     actionBroadcast(FocusTimerActionReceiver.ACTION_PAUSE, 5002)
                 );
-            } else {
-                builder.addAction(
-                    0,
-                    "Resume",
-                    actionBroadcast(FocusTimerActionReceiver.ACTION_RESUME, 5003)
-                );
             }
+        } else {
+            builder.addAction(
+                0,
+                "Resume",
+                actionBroadcast(FocusTimerActionReceiver.ACTION_RESUME, 5003)
+            );
+        }
+        if (!DeepFocusManager.shouldBlockEndEarlyControl(this)) {
             builder.addAction(
                 0,
                 "End",

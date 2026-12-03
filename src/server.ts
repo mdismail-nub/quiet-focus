@@ -40,8 +40,32 @@ startPushScheduler();
 const rateBuckets = new Map<string, number[]>();
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 30;
+const MAX_RATE_BUCKET_KEYS = 2000;
+const MAX_JSON_BODY_BYTES = 32_768;
+
+function pruneRateBuckets(now: number): void {
+  for (const [k, list] of rateBuckets.entries()) {
+    const fresh = list.filter((ts) => now - ts < RATE_WINDOW_MS);
+    if (fresh.length === 0) {
+      rateBuckets.delete(k);
+    } else {
+      rateBuckets.set(k, fresh);
+    }
+  }
+  if (rateBuckets.size > MAX_RATE_BUCKET_KEYS) {
+    let excess = rateBuckets.size - MAX_RATE_BUCKET_KEYS;
+    for (const k of rateBuckets.keys()) {
+      rateBuckets.delete(k);
+      excess--;
+      if (excess <= 0) break;
+    }
+  }
+}
 
 function checkRateLimit(key: string, now: number): boolean {
+  if (rateBuckets.size >= 500) {
+    pruneRateBuckets(now);
+  }
   const prev = rateBuckets.get(key) ?? [];
   const recent = prev.filter((ts) => now - ts < RATE_WINDOW_MS);
   if (recent.length >= RATE_LIMIT_MAX) {
@@ -51,6 +75,19 @@ function checkRateLimit(key: string, now: number): boolean {
   recent.push(now);
   rateBuckets.set(key, recent);
   return true;
+}
+
+async function readBoundedJson(request: Request): Promise<Record<string, unknown> | null> {
+  const lenHeader = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(lenHeader) && lenHeader > MAX_JSON_BODY_BYTES) {
+    return null;
+  }
+  const raw = await request.text();
+  if (raw.length > MAX_JSON_BODY_BYTES) {
+    return null;
+  }
+  const parsed = JSON.parse(raw) as unknown;
+  return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
 }
 
 function jsonResponse(payload: unknown, status = 200): Response {
@@ -120,8 +157,11 @@ async function handleApiRoute(request: Request): Promise<Response | null> {
 
     let body: Record<string, unknown>;
     try {
-      const parsed = await request.json();
-      body = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+      const parsed = await readBoundedJson(request);
+      if (!parsed) {
+        return jsonResponse({ ok: false, error: "Payload too large or invalid." }, 413);
+      }
+      body = parsed;
     } catch {
       return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
     }
@@ -228,9 +268,13 @@ async function handleApiRoute(request: Request): Promise<Response | null> {
       return jsonResponse({ valid: false, error: "Authentication token required." }, 401);
     }
 
-    let body: unknown;
+    let body: Record<string, unknown>;
     try {
-      body = await request.json();
+      const parsed = await readBoundedJson(request);
+      if (!parsed) {
+        return jsonResponse({ valid: false, error: "Payload too large or invalid." }, 413);
+      }
+      body = parsed;
     } catch {
       return jsonResponse({ valid: false, error: "Invalid JSON payload." }, 400);
     }

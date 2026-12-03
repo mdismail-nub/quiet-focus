@@ -410,12 +410,42 @@ object DeepFocusManager {
     }
 
     @JvmStatic
-    fun shouldHideNotificationControls(context: Context): Boolean {
+    fun shouldBlockPauseControl(context: Context): Boolean {
+        if (!DeepFocusPreferences.isEnabled(context)) return false
+        val session = DeepFocusPreferences.getActiveSession(context)
+        if (!session.active) return false
+        return session.lockPolicy == DeepFocusPreferences.POLICY_STRICT ||
+            (session.lockPolicy == DeepFocusPreferences.POLICY_CUSTOM && !session.customConfig.allowPause)
+    }
+
+    @JvmStatic
+    fun shouldBlockEndEarlyControl(context: Context): Boolean {
         if (!DeepFocusPreferences.isEnabled(context)) return false
         val session = DeepFocusPreferences.getActiveSession(context)
         if (!session.active) return false
         return session.lockPolicy == DeepFocusPreferences.POLICY_STRICT ||
             (session.lockPolicy == DeepFocusPreferences.POLICY_CUSTOM && !session.customConfig.allowEndEarly)
+    }
+
+    @JvmStatic
+    fun shouldAllowEmergencyExitControl(context: Context): Boolean {
+        val session = DeepFocusPreferences.getActiveSession(context)
+        if (!session.active) return true
+        return when (session.lockPolicy) {
+            DeepFocusPreferences.POLICY_STRICT -> true
+            DeepFocusPreferences.POLICY_CUSTOM -> session.customConfig.allowEmergencyExit
+            else -> true
+        }
+    }
+
+    @JvmStatic
+    fun isActiveLockBlockingConfigChanges(context: Context): Boolean {
+        return shouldBlockPauseControl(context) || shouldBlockEndEarlyControl(context)
+    }
+
+    @JvmStatic
+    fun shouldHideNotificationControls(context: Context): Boolean {
+        return shouldBlockEndEarlyControl(context)
     }
 
     @JvmStatic
@@ -463,6 +493,9 @@ object DeepFocusManager {
     @Synchronized
     fun triggerEmergencyExit(context: Context) {
         val current = DeepFocusPreferences.getActiveSession(context)
+        if (current.active && !shouldAllowEmergencyExitControl(context)) {
+            return
+        }
         if (current.active) {
             releaseSessionInternal(
                 context = context,

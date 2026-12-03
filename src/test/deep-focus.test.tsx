@@ -27,6 +27,10 @@ vi.mock("@/lib/firebase", () => ({
   auth: {},
   googleProvider: {},
   testConnection: vi.fn().mockResolvedValue(true),
+  ensureAuthPersistence: vi.fn().mockResolvedValue(undefined),
+  checkGoogleRedirectResult: vi.fn().mockResolvedValue(null),
+  signInWithGoogleRedirectFallback: vi.fn().mockResolvedValue(undefined),
+  isPopupBlockedAuthError: vi.fn(() => false),
   formatFirebaseAuthError: vi.fn(() => null),
   formatUserErrorMessage: vi.fn((_e: unknown, fallback: string) => fallback),
 }));
@@ -42,6 +46,8 @@ vi.mock("firebase/auth", () => ({
 
 vi.mock("@/lib/sync-service", () => ({
   checkServerConnectivity: vi.fn().mockResolvedValue(false),
+  fetchUserCloudSessions: vi.fn().mockResolvedValue([]),
+  mergeSessionsLocalAndCloud: vi.fn((local: unknown[]) => local),
   loadSyncQueue: vi.fn(() => []),
   saveSyncQueue: vi.fn(),
   enqueuePendingSession: vi.fn(() => []),
@@ -513,7 +519,7 @@ describe("Deep Focus UI, state, and SSR hydration", () => {
 
       await waitFor(() => {
         expect(screen.getByText("Android protection diagnostics")).toBeTruthy();
-        expect(screen.getByText("Instagram")).toBeTruthy();
+        expect(screen.getAllByText("Instagram").length).toBeGreaterThanOrEqual(1);
       });
 
       expect(screen.queryByText("Android app required for real app blocking")).toBeNull();

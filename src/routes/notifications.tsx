@@ -110,7 +110,7 @@ function Row({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-h-14 items-center justify-between gap-4 border-b border-border py-3 last:border-0">
+    <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border py-3 last:border-0">
       <div className="min-w-0">
         <span className="block text-[15px]">{label}</span>
         {hint && <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span>}
@@ -305,9 +305,9 @@ export function NotificationsScreen() {
   };
 
   return (
-    <div className="screen-in min-h-dvh pb-14">
+    <div className="screen-in min-h-dvh pb-[calc(2.5rem+env(safe-area-inset-bottom))] lg:pb-12">
       <Header back />
-      <div className="mt-2 flex items-start justify-between gap-3">
+      <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-[26px] font-semibold tracking-tight">Notifications</h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -324,8 +324,10 @@ export function NotificationsScreen() {
         </button>
       </div>
 
-      {/* Permission & Connectivity Status */}
-      <Card className="mt-6">
+      <div className="mt-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6">
+        <div className="space-y-6">
+          {/* Permission & Connectivity Status */}
+          <Card>
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <NotificationMascot
@@ -443,67 +445,133 @@ export function NotificationsScreen() {
       </Card>
 
       {/* Master & Category Controls */}
-      <p className="mt-6 mb-2 px-1 text-xs font-medium text-muted-foreground">Categories</p>
-      <Card className="py-1">
-        <Row
-          label="Enable all notifications"
-          hint={p.enabled ? "Focus Companion alerts active" : "All companion notifications paused"}
-        >
-          <Toggle
+      <section>
+        <p className="mb-2 px-1 text-xs font-medium text-muted-foreground">Categories</p>
+        <Card className="py-1">
+          <Row
             label="Enable all notifications"
-            on={p.enabled && perm === "granted"}
-            disabled={enabling || perm === "denied" || perm === "unsupported"}
-            onChange={(v) => void handleMasterToggle(v)}
-          />
-        </Row>
-        <Row
-          label="Session completion notifications"
-          hint="Congratulates you with total focused duration when a session ends"
-        >
-          <Toggle
+            hint={p.enabled ? "Focus Companion alerts active" : "All companion notifications paused"}
+          >
+            <Toggle
+              label="Enable all notifications"
+              on={p.enabled && perm === "granted"}
+              disabled={enabling || perm === "denied" || perm === "unsupported"}
+              onChange={(v) => void handleMasterToggle(v)}
+            />
+          </Row>
+          <Row
             label="Session completion notifications"
-            on={p.sessionCompletion}
-            disabled={!p.enabled}
-            onChange={(v) => f.setNotificationPrefs({ sessionCompletion: v })}
-          />
-        </Row>
-        <Row
-          label="Ongoing session notification"
-          hint="Shows task & expected finish snapshot while focusing (no live countdown)"
-        >
-          <Toggle
+            hint="Congratulates you with total focused duration when a session ends"
+          >
+            <Toggle
+              label="Session completion notifications"
+              on={p.sessionCompletion}
+              disabled={!p.enabled}
+              onChange={(v) => f.setNotificationPrefs({ sessionCompletion: v })}
+            />
+          </Row>
+          <Row
             label="Ongoing session notification"
-            on={p.sessionOngoing}
-            disabled={!p.enabled}
-            onChange={(v) => f.setNotificationPrefs({ sessionOngoing: v })}
-          />
-        </Row>
-        <Row label="Daily motivational reminders" hint="Friendly, non-judgmental check-ins">
-          <Toggle
-            label="Daily motivational reminders"
-            on={p.dailyMotivation}
-            disabled={!p.enabled}
-            onChange={(v) => f.setNotificationPrefs({ dailyMotivation: v })}
-          />
-        </Row>
-        <Row
-          label="Break reminders"
-          hint="Offers a short break after focus & notifies when your break ends"
-        >
-          <Toggle
+            hint="Shows task & expected finish snapshot while focusing (no live countdown)"
+          >
+            <Toggle
+              label="Ongoing session notification"
+              on={p.sessionOngoing}
+              disabled={!p.enabled}
+              onChange={(v) => f.setNotificationPrefs({ sessionOngoing: v })}
+            />
+          </Row>
+          <Row label="Daily motivational reminders" hint="Friendly, non-judgmental check-ins">
+            <Toggle
+              label="Daily motivational reminders"
+              on={p.dailyMotivation}
+              disabled={!p.enabled}
+              onChange={(v) => f.setNotificationPrefs({ dailyMotivation: v })}
+            />
+          </Row>
+          <Row
             label="Break reminders"
-            on={p.breakReminders}
-            disabled={!p.enabled}
-            onChange={(v) => f.setNotificationPrefs({ breakReminders: v })}
-          />
-        </Row>
-      </Card>
+            hint="Offers a short break after focus & notifies when your break ends"
+          >
+            <Toggle
+              label="Break reminders"
+              on={p.breakReminders}
+              disabled={!p.enabled}
+              onChange={(v) => f.setNotificationPrefs({ breakReminders: v })}
+            />
+          </Row>
+        </Card>
+      </section>
 
+      {/* Preview & Test */}
+      <section>
+        <p className="mb-2 px-1 text-xs font-medium text-muted-foreground">Preview &amp; test</p>
+        <Card>
+          <div
+            className="flex flex-wrap gap-1.5"
+            role="tablist"
+            aria-label="Notification category previews"
+          >
+            {PREVIEW_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={previewCategory === tab.id}
+                onClick={() => setPreviewCategory(tab.id)}
+                className={cn(
+                  "press min-h-9 rounded-full px-3 text-xs font-semibold transition-colors",
+                  previewCategory === tab.id
+                    ? "bg-ink text-ink-foreground"
+                    : "bg-secondary text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <NotificationPreviewCard category={previewCategory} className="mt-4" />
+
+          <div className="mt-4 flex flex-col gap-2">
+            <PillButton
+              variant="outline"
+              disabled={testing || perm !== "granted"}
+              onClick={() => void handleTest()}
+            >
+              <span className="inline-flex items-center gap-2">
+                <Send className="size-4" />
+                {testing ? "Sending test…" : "Send test notification"}
+              </span>
+            </PillButton>
+            {perm !== "granted" && (
+              <p className="text-center text-xs text-muted-foreground">
+                {perm === "denied"
+                  ? "Allow notifications in your browser site settings first to send a test alert."
+                  : perm === "unsupported"
+                    ? "System notifications are unsupported in this browser."
+                    : "Tap Enable Focus Notifications above first to send a test alert."}
+              </p>
+            )}
+            {testResult && (
+              <p className="text-center text-xs text-muted-foreground">{testResult}</p>
+            )}
+            <p className="flex items-center justify-center gap-1.5 pt-1 text-[11px] text-muted-foreground">
+              <ShieldCheck className="size-3.5 text-primary" />
+              <span>Anonymous push registration · never restarts sessions automatically</span>
+            </p>
+          </div>
+        </Card>
+      </section>
+      </div>
+
+      <div className="mt-6 space-y-6 lg:mt-0">
       {/* Daily Motivation Schedule */}
-      <p className="mt-6 mb-2 px-1 text-xs font-medium text-muted-foreground">
-        Daily motivational schedule
-      </p>
-      <Card className="py-1">
+      <section>
+        <p className="mb-2 px-1 text-xs font-medium text-muted-foreground">
+          Daily motivational schedule
+        </p>
+        <Card className="py-1">
         <Row label="Daily reminder count" hint="Choose 1, 2, or 3 reminders per active day">
           <div
             className="flex shrink-0 rounded-full bg-secondary p-1"
@@ -638,13 +706,15 @@ export function NotificationsScreen() {
             </div>
           )}
         </div>
-      </Card>
+        </Card>
+      </section>
 
       {/* Quiet Hours, Weekdays, Sound & Timezone */}
-      <p className="mt-6 mb-2 px-1 text-xs font-medium text-muted-foreground">
-        Quiet hours &amp; delivery
-      </p>
-      <Card className="py-1">
+      <section>
+        <p className="mb-2 px-1 text-xs font-medium text-muted-foreground">
+          Quiet hours &amp; delivery
+        </p>
+        <Card className="py-1">
         <Row label="Quiet hours" hint="Suppresses daily reminders while resting">
           <Toggle
             label="Quiet hours"
@@ -683,7 +753,11 @@ export function NotificationsScreen() {
           <p className="mt-0.5 text-xs text-muted-foreground">
             Daily motivation reminders only fire on selected days
           </p>
-          <div className="mt-3 grid grid-cols-7 gap-1.5" role="group" aria-label="Active weekdays">
+          <div
+            className="mt-3 grid grid-cols-7 gap-1 sm:gap-1.5"
+            role="group"
+            aria-label="Active weekdays"
+          >
             {WEEKDAYS.map((w) => {
               const active = p.activeWeekdays.includes(w.day);
               return (
@@ -693,7 +767,7 @@ export function NotificationsScreen() {
                   aria-pressed={active}
                   onClick={() => toggleWeekday(w.day)}
                   className={cn(
-                    "press flex min-h-11 items-center justify-center rounded-xl border text-xs font-semibold transition-colors",
+                    "press flex min-h-11 items-center justify-center rounded-xl border px-0.5 text-[11px] font-semibold transition-colors sm:text-xs",
                     active
                       ? "border-primary bg-primary-soft text-foreground"
                       : "border-border bg-secondary/40 text-muted-foreground",
@@ -751,64 +825,10 @@ export function NotificationsScreen() {
             ))}
           </select>
         </div>
-      </Card>
-
-      {/* Preview & Test */}
-      <p className="mt-6 mb-2 px-1 text-xs font-medium text-muted-foreground">Preview &amp; test</p>
-      <Card>
-        <div
-          className="flex flex-wrap gap-1.5"
-          role="tablist"
-          aria-label="Notification category previews"
-        >
-          {PREVIEW_TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={previewCategory === tab.id}
-              onClick={() => setPreviewCategory(tab.id)}
-              className={cn(
-                "press min-h-9 rounded-full px-3 text-xs font-semibold transition-colors",
-                previewCategory === tab.id
-                  ? "bg-ink text-ink-foreground"
-                  : "bg-secondary text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <NotificationPreviewCard category={previewCategory} className="mt-4" />
-
-        <div className="mt-4 flex flex-col gap-2">
-          <PillButton
-            variant="outline"
-            disabled={testing || perm !== "granted"}
-            onClick={() => void handleTest()}
-          >
-            <span className="inline-flex items-center gap-2">
-              <Send className="size-4" />
-              {testing ? "Sending test…" : "Send test notification"}
-            </span>
-          </PillButton>
-          {perm !== "granted" && (
-            <p className="text-center text-xs text-muted-foreground">
-              {perm === "denied"
-                ? "Allow notifications in your browser site settings first to send a test alert."
-                : perm === "unsupported"
-                  ? "System notifications are unsupported in this browser."
-                  : "Tap Enable Focus Notifications above first to send a test alert."}
-            </p>
-          )}
-          {testResult && <p className="text-center text-xs text-muted-foreground">{testResult}</p>}
-          <p className="flex items-center justify-center gap-1.5 pt-1 text-[11px] text-muted-foreground">
-            <ShieldCheck className="size-3.5 text-primary" />
-            <span>Anonymous push registration · never restarts sessions automatically</span>
-          </p>
-        </div>
-      </Card>
+        </Card>
+      </section>
+      </div>
+      </div>
 
       <NotificationOnboarding open={onboardingOpen} onClose={() => setOnboardingOpen(false)} />
     </div>

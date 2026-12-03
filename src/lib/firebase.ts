@@ -1,14 +1,80 @@
 import { getApp, getApps, initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider } from "firebase/auth";
+import { initializeAppCheck, ReCaptchaV3Provider } from "firebase/app-check";
+import {
+  browserLocalPersistence,
+  getAuth,
+  getRedirectResult,
+  GoogleAuthProvider,
+  setPersistence,
+  signInWithRedirect,
+  type UserCredential,
+} from "firebase/auth";
 import { doc, getDocFromServer, getFirestore } from "firebase/firestore";
 import firebaseConfig from "../../firebase-applet-config.json";
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
+if (typeof window !== "undefined") {
+  const appCheckSiteKey = (
+    import.meta as unknown as { env?: Record<string, string | undefined> }
+  ).env?.["VITE_FIREBASE_APP_CHECK_SITE_KEY"]?.trim();
+  if (appCheckSiteKey) {
+    try {
+      initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider(appCheckSiteKey),
+        isTokenAutoRefreshEnabled: true,
+      });
+    } catch {
+      // Ignore duplicate App Check initialization during hot reloads
+    }
+  }
+}
+
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
+
+let persistencePromise: Promise<void> | null = null;
+
+export async function ensureAuthPersistence(): Promise<void> {
+  if (typeof window === "undefined") return;
+  if (!persistencePromise) {
+    persistencePromise = setPersistence(auth, browserLocalPersistence).catch(() => {
+      // Fallback gracefully in storage-restricted contexts
+    });
+  }
+  await persistencePromise;
+}
+
+if (typeof window !== "undefined") {
+  void ensureAuthPersistence();
+}
+
+export async function signInWithGoogleRedirectFallback(): Promise<never> {
+  await ensureAuthPersistence();
+  return signInWithRedirect(auth, googleProvider);
+}
+
+export async function checkGoogleRedirectResult(): Promise<UserCredential | null> {
+  if (typeof window === "undefined") return null;
+  await ensureAuthPersistence();
+  return getRedirectResult(auth);
+}
+
+export function isPopupBlockedAuthError(error: unknown): boolean {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code)
+      : "";
+  const rawMessage =
+    error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return (
+    code === "auth/popup-blocked" ||
+    code === "auth/operation-not-supported-in-this-environment" ||
+    /Cross-Origin-Opener-Policy|window\.closed|popup blocked/i.test(rawMessage)
+  );
+}
 
 export enum OperationType {
   CREATE = "create",
@@ -90,11 +156,11 @@ export function formatFirebaseAuthError(error: unknown): string | null {
       return null;
     case "auth/popup-closed-by-user":
     case "auth/user-cancelled":
-      return "Sign-in was cancelled before completion. If your browser closed the popup, allow popups for this site and try again.";
+      return "Sign-in was cancelled before completion. If your browser closed the popup, allow popups or try redirect sign-in.";
     case "auth/popup-blocked":
-      return "Sign-in popup was blocked by your browser. Allow popups for this site and try again.";
+      return "Sign-in popup was blocked by your browser. Allow popups or use redirect sign-in below.";
     case "auth/operation-not-supported-in-this-environment":
-      return "Google Sign-In popups are restricted in this browser context. Open the app in a standard browser tab with cookies enabled and try again.";
+      return "Popups are restricted in this browser context. Try redirect sign-in or open the app in a standard browser tab.";
     case "auth/web-storage-unsupported":
       return "Browser storage or third-party cookies are disabled. Enable cookies for this site to sign in.";
     case "auth/network-request-failed":
@@ -102,14 +168,14 @@ export function formatFirebaseAuthError(error: unknown): string | null {
     case "auth/too-many-requests":
       return "Too many sign-in attempts. Please wait a moment and try again.";
     case "auth/internal-error":
-      return "Google Sign-In encountered a temporary error. Allow popups and try again.";
-    case "auth/unauthorized-domain": {
-      const host = typeof window !== "undefined" ? window.location.hostname : "this domain";
-      return `This domain (${host}) is not authorized for Google Sign-In in Firebase Authentication.`;
-    }
+      return "Google Sign-In encountered a temporary error. Allow popups or try redirect sign-in.";
+    case "auth/requires-recent-login":
+      return "For security, please sign in again before deleting your account.";
+    case "auth/unauthorized-domain":
+      return "Google Sign-In is not authorized for this domain in Firebase Authentication.";
     default:
       if (/Cross-Origin-Opener-Policy|window\.closed/i.test(rawMessage)) {
-        return "Sign-in popup lost connection to the page. Please allow popups for this site and try again.";
+        return "Sign-in popup lost connection to the page. Allow popups or use redirect sign-in below.";
       }
       if (rawMessage) {
         return rawMessage.replace(/^Firebase:\s*/i, "").replace(/\s*\(auth\/[^)]+\)\.?$/i, "");
@@ -117,6 +183,8 @@ export function formatFirebaseAuthError(error: unknown): string | null {
       return "Could not complete Google Sign-In. Please try again.";
   }
 }
+
+export { getAuthErrorPresentation, type AuthErrorPresentation } from "./utils";
 
 export function isDynamicImportError(error: unknown): boolean {
   const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
@@ -174,7 +242,7 @@ export function formatUserErrorMessage(
     combined.includes("permission-denied") ||
     combined.includes("missing or insufficient permissions")
   ) {
-    return "You don't have permission for this action right now. Please ensure your account is signed in and verified.";
+    return "You don't have permission for this action right now. Please ensure your Google account email is verified and signed in.";
   }
 
   if (combined.includes("failed-precondition") || combined.includes("requires an index")) {

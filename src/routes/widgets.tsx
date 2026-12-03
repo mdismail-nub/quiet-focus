@@ -91,7 +91,7 @@ export function WidgetsScreen() {
   };
 
   return (
-    <div className="screen-in min-h-dvh pb-14">
+    <div className="screen-in min-h-dvh pb-[calc(2.5rem+env(safe-area-inset-bottom))] lg:pb-12">
       <Header back />
       <div className="mt-2">
         <h1 className="text-[26px] font-semibold tracking-tight text-balance">
@@ -102,34 +102,36 @@ export function WidgetsScreen() {
         </p>
       </div>
 
-      {/* Size selector */}
-      <div
-        className="mt-6 grid grid-cols-3 gap-1.5 rounded-full bg-secondary p-1"
-        role="tablist"
-        aria-label="Widget preview size"
-      >
-        {SIZE_TABS.map((tab) => {
-          const selected = size === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              onClick={() => setSize(tab.id)}
-              className={cn(
-                "press min-h-11 rounded-full px-3 text-xs font-semibold whitespace-nowrap transition-colors",
-                selected ? "bg-card text-foreground shadow-xs" : "text-muted-foreground",
-              )}
-            >
-              {tab.label} · {tab.grid}
-            </button>
-          );
-        })}
-      </div>
+      <div className="mt-6 lg:grid lg:grid-cols-12 lg:items-start lg:gap-6">
+        <div className="space-y-5 lg:col-span-6">
+          {/* Size selector */}
+          <div
+            className="grid grid-cols-3 gap-1 rounded-full bg-secondary p-1 sm:gap-1.5"
+            role="tablist"
+            aria-label="Widget preview size"
+          >
+            {SIZE_TABS.map((tab) => {
+              const selected = size === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setSize(tab.id)}
+                  className={cn(
+                    "press min-h-11 rounded-full px-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors sm:px-3 sm:text-xs",
+                    selected ? "bg-card text-foreground shadow-xs" : "text-muted-foreground",
+                  )}
+                >
+                  {tab.label} · {tab.grid}
+                </button>
+              );
+            })}
+          </div>
 
-      {/* Interactive Live Preview Stage */}
-      <div className="mt-5 flex flex-col items-center rounded-[36px] border border-border bg-secondary/45 p-5 sm:p-6">
+          {/* Interactive Live Preview Stage */}
+          <div className="flex flex-col items-center rounded-[36px] border border-border bg-secondary/45 p-5 sm:p-6">
         <div
           data-testid={`widget-preview-${size}`}
           className={cn(
@@ -403,14 +405,21 @@ export function WidgetsScreen() {
             </div>
           )}
         </div>
-        <p className="mt-3.5 text-[11px] text-muted-foreground">
+        <p className="mt-3.5 text-center text-[11px] text-muted-foreground">
           Tap quick presets or controls inside the preview to test live timer sync.
         </p>
       </div>
+      </div>
 
+      <div className="mt-6 space-y-6 lg:col-span-6 lg:mt-0">
       {/* Style selector */}
-      <p className="mt-6 mb-2 px-1 text-xs font-medium text-muted-foreground">Widget style</p>
-      <div className="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Widget color style">
+      <div>
+        <p className="mb-2 px-1 text-xs font-medium text-muted-foreground">Widget style</p>
+        <div
+          className="grid grid-cols-1 gap-2.5 min-[360px]:grid-cols-2"
+          role="radiogroup"
+          aria-label="Widget color style"
+        >
         {WIDGET_STYLES.map((opt) => {
           const selected = f.settings.widgetStyle === opt.id;
           return (
@@ -449,10 +458,11 @@ export function WidgetsScreen() {
             </button>
           );
         })}
+        </div>
       </div>
 
       {/* Pin / Android setup */}
-      <div className="mt-6 space-y-3">
+      <div className="space-y-3">
         <PillButton disabled={pinning} onClick={() => void handlePinWidget()}>
           <span className="inline-flex items-center gap-2">
             <Pin className="size-4" />
@@ -481,6 +491,8 @@ export function WidgetsScreen() {
             </div>
           </div>
         </Card>
+      </div>
+      </div>
       </div>
     </div>
   );

@@ -1,11 +1,13 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import {
+  AlertCircle,
   Check,
   Copy,
   Flame,
   LogOut,
   Plus,
+  RefreshCw,
   Search,
   Shield,
   Sparkles,
@@ -25,7 +27,16 @@ import {
   type AvatarId,
   type PrivacySetting,
 } from "@/lib/gamification";
-import { AvatarBadge, BottomNav, Card, Header, PillButton, Sheet } from "@/components/ui-kit";
+import {
+  AuthErrorAlert,
+  AvatarBadge,
+  BottomNav,
+  Card,
+  GoogleMark,
+  Header,
+  PillButton,
+  Sheet,
+} from "@/components/ui-kit";
 import {
   createCompetition,
   fetchCompetitionMembers,
@@ -359,12 +370,14 @@ function SocialScreen() {
   const unlockedCount = gamification.achievements.filter((a) => a.unlocked).length;
 
   return (
-    <div className="screen-in flex min-h-dvh flex-col pb-28">
+    <div className="screen-in pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-12">
       <Header />
 
-      <div className="mt-2 flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-[26px] font-semibold tracking-tight">Profile &amp; Social</h1>
+      <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-[26px] font-semibold tracking-tight sm:text-3xl">
+            Profile &amp; Social
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Account, privacy, friends and private challenges.
           </p>
@@ -374,7 +387,7 @@ function SocialScreen() {
             type="button"
             onClick={() => void f.signOutAccount()}
             aria-label="Sign out"
-            className="press flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+            className="press flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-medium text-muted-foreground hover:text-foreground"
           >
             <LogOut className="size-3.5" />
             Sign out
@@ -384,411 +397,501 @@ function SocialScreen() {
 
       {/* Sign in or Profile Summary */}
       {!user ? (
-        <Card className="mt-6">
-          <div className="flex items-start gap-3.5">
-            <AvatarBadge username="Focus" avatarId="amber" size="lg" />
-            <div className="min-w-0 flex-1">
-              <h2 className="text-lg font-semibold">Sign in to sync &amp; compete</h2>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                Create your unique username, customize your avatar, set privacy preferences, add
-                friends, and join verified leaderboards.
-              </p>
-              <div className="mt-3 flex flex-wrap gap-3 text-xs text-muted-foreground tabular-nums">
-                <span>Local total: {formatMinutes(analytics.lifetimeMinutes)}</span>
-                <span>·</span>
-                <span>
-                  Lv.{gamification.levelInfo.level} {gamification.levelInfo.title}
-                </span>
-                <span>·</span>
-                <span>{unlockedCount}/8 badges</span>
-              </div>
-              {f.authError && <p className="mt-2 text-xs text-coral">{f.authError}</p>}
-              <div className="mt-4 max-w-xs">
-                <PillButton
-                  className="h-11 text-sm"
-                  disabled={f.signingIn}
-                  onClick={() => void f.signInWithGoogle()}
-                >
-                  {f.signingIn ? "Signing in..." : "Sign in with Google"}
-                </PillButton>
-              </div>
-            </div>
-          </div>
-        </Card>
-      ) : (
-        <Card className="mt-6">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3.5">
-              <AvatarBadge
-                username={profile?.username ?? "Focus"}
-                avatarId={profile?.avatarId ?? "amber"}
-                size="lg"
-              />
-              <div className="min-w-0">
-                <p className="truncate text-lg font-semibold">@{profile?.username ?? "loading"}</p>
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 capitalize text-foreground">
-                    <Shield className="size-3 text-primary" />
-                    {profile?.privacy ?? "public"}
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Sparkles className="size-3 text-primary" />
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+          <Card className="lg:col-span-7">
+            <div className="flex flex-col items-start gap-4 sm:flex-row">
+              <AvatarBadge username="Focus" avatarId="amber" size="lg" />
+              <div className="min-w-0 flex-1">
+                <h2 className="text-lg font-semibold tracking-tight">
+                  Sign in to sync &amp; compete
+                </h2>
+                <p className="mt-1 max-w-prose text-xs leading-relaxed text-muted-foreground">
+                  Create your unique username, customize your avatar, set privacy preferences, add
+                  friends, and join verified leaderboards.
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground tabular-nums">
+                  <span>Local total: {formatMinutes(analytics.lifetimeMinutes)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>
                     Lv.{gamification.levelInfo.level} {gamification.levelInfo.title}
                   </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{unlockedCount}/8 badges</span>
                 </div>
-                {profile?.createdAtMs && (
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    Member since{" "}
-                    {new Date(profile.createdAtMs).toLocaleDateString(undefined, {
-                      month: "short",
-                      year: "numeric",
-                    })}
-                  </p>
+
+                {f.authError && (
+                  <AuthErrorAlert
+                    className="mt-4"
+                    error={f.authError}
+                    errorCode={f.authErrorCode}
+                    busy={f.signingIn}
+                    popupBlocked={f.popupBlockedOfferRedirect}
+                    onRetry={() => void f.signInWithGoogle()}
+                    onRedirect={() => void f.signInWithGoogleRedirect()}
+                    onDismiss={f.clearAuthError}
+                  />
                 )}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={openProfileEditor}
-              className="press shrink-0 rounded-full border border-border bg-secondary px-3.5 py-1.5 text-xs font-medium text-foreground"
-            >
-              Edit profile
-            </button>
-          </div>
 
-          <div className="mt-5 grid grid-cols-3 gap-2 border-t border-border pt-4 text-center">
-            <div>
-              <p className="text-xs text-muted-foreground">Total focus</p>
-              <p className="mt-0.5 text-base font-bold tabular-nums">
-                {formatMinutes(Math.max(profile?.totalMinutes ?? 0, analytics.lifetimeMinutes))}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">XP</p>
-              <p className="mt-0.5 text-base font-bold tabular-nums">
-                {Math.max(profile?.xp ?? 0, gamification.totalXp)}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Streak / Best</p>
-              <p className="mt-0.5 inline-flex items-center justify-center gap-1 text-base font-bold tabular-nums">
-                <Flame className="size-3.5 text-primary" />
-                {gamification.streak.currentStreak}/{gamification.streak.longestStreak}d
-              </p>
-            </div>
-          </div>
-        </Card>
-      )}
-
-      {socialNotice && (
-        <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl border border-border bg-card px-4 py-2.5 text-xs text-foreground">
-          <span>{socialNotice}</span>
-          <button
-            type="button"
-            onClick={() => setSocialNotice(null)}
-            aria-label="Dismiss notice"
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <X className="size-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Friends & Requests */}
-      {user && (
-        <section aria-labelledby="friends-heading" className="mt-6 space-y-3">
-          <h2 id="friends-heading" className="px-1 text-xs font-medium text-muted-foreground">
-            Friends ({acceptedFriends.length})
-          </h2>
-
-          <Card>
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void handleSearch();
-                  }}
-                  aria-label="Search username"
-                  placeholder="Search by username…"
-                  className="h-10 w-full rounded-full border border-border bg-background pr-3 pl-9 text-sm outline-hidden focus:border-primary"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleSearch()}
-                disabled={searching || searchTerm.trim().length < 2}
-                className="press h-10 rounded-full bg-ink px-4 text-xs font-semibold text-ink-foreground disabled:opacity-40"
-              >
-                {searching ? "..." : "Find"}
-              </button>
-            </div>
-
-            {searchResults.length > 0 && (
-              <div className="mt-3 divide-y divide-border border-t border-border pt-2">
-                {searchResults.map((res) => {
-                  const already = friends.find((fr) => fr.otherUserId === res.userId);
-                  return (
-                    <div
-                      key={res.userId}
-                      className="flex items-center justify-between gap-3 py-2.5"
+                <div className="mt-4 flex flex-col gap-2 sm:max-w-xs">
+                  <PillButton
+                    size="sm"
+                    variant="outline"
+                    className="bg-card shadow-2xs"
+                    disabled={f.signingIn}
+                    onClick={() => void f.signInWithGoogle()}
+                  >
+                    <GoogleMark />
+                    <span>{f.signingIn ? "Signing in..." : "Sign in with Google"}</span>
+                  </PillButton>
+                  {f.popupBlockedOfferRedirect && !f.authError && (
+                    <PillButton
+                      size="sm"
+                      variant="ghost"
+                      disabled={f.signingIn}
+                      onClick={() => void f.signInWithGoogleRedirect()}
                     >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <AvatarBadge username={res.username} avatarId={res.avatarId} size="sm" />
-                        <span className="truncate text-sm font-medium">@{res.username}</span>
-                      </div>
-                      {already ? (
-                        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                          <UserCheck className="size-3.5 text-primary" />
-                          {already.status === "accepted" ? "Friends" : "Pending"}
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={Boolean(busyAction)}
-                          onClick={() => void handleSendRequest(res.userId)}
-                          className="press flex items-center gap-1 rounded-full bg-secondary px-3 py-1.5 text-xs font-medium text-foreground disabled:opacity-40"
-                        >
-                          <UserPlus className="size-3.5" />
-                          {busyAction === `send:${res.userId}` ? "Sending..." : "Add"}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {incomingRequests.length > 0 && (
-              <div className="mt-4 border-t border-border pt-3">
-                <p className="mb-2 text-xs font-medium text-muted-foreground">Incoming requests</p>
-                <div className="space-y-2">
-                  {incomingRequests.map((req) => (
-                    <div
-                      key={req.friendshipId}
-                      className="flex items-center justify-between gap-2 rounded-2xl bg-secondary/50 px-3 py-2"
-                    >
-                      <span className="truncate text-sm font-medium">
-                        @{req.profile?.username ?? req.otherUserId.slice(0, 8)}
-                      </span>
-                      <div className="flex gap-1.5">
-                        <button
-                          type="button"
-                          disabled={Boolean(busyAction)}
-                          onClick={() => void handleRespondRequest(req.friendshipId, true)}
-                          className="press rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground disabled:opacity-40"
-                        >
-                          {busyAction === `respond:${req.friendshipId}` ? "..." : "Accept"}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={Boolean(busyAction)}
-                          onClick={() => void handleRespondRequest(req.friendshipId, false)}
-                          className="press rounded-full bg-card px-3 py-1 text-xs font-medium text-muted-foreground disabled:opacity-40"
-                        >
-                          Decline
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                      Use Google redirect sign-in
+                    </PillButton>
+                  )}
                 </div>
               </div>
-            )}
-
-            {outgoingRequests.length > 0 && (
-              <p className="mt-3 text-xs text-muted-foreground">
-                {outgoingRequests.length} outgoing friend{" "}
-                {outgoingRequests.length === 1 ? "request" : "requests"} pending.
-              </p>
-            )}
-
-            {acceptedFriends.length > 0 ? (
-              <div className="mt-4 divide-y divide-border border-t border-border pt-2">
-                {acceptedFriends.map((fr) => (
-                  <div
-                    key={fr.friendshipId}
-                    className="flex items-center justify-between gap-3 py-2.5"
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        fr.profile
-                          ? setSelectedFriend(fr.profile)
-                          : setSocialNotice("This friend's profile stats are currently private.")
-                      }
-                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                    >
-                      <AvatarBadge
-                        username={fr.profile?.username ?? "Friend"}
-                        avatarId={fr.profile?.avatarId ?? "slate"}
-                        size="sm"
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">
-                          @{fr.profile?.username ?? "Private friend"}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground tabular-nums">
-                          {fr.profile
-                            ? `${formatMinutes(fr.profile.totalMinutes)} total · Lv.${fr.profile.level}`
-                            : "Profile set to private"}
-                        </p>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={Boolean(busyAction)}
-                      onClick={() => void handleRemoveFriend(fr.friendshipId)}
-                      aria-label={`Remove ${fr.profile?.username ?? "friend"}`}
-                      className="press rounded-full px-2.5 py-1 text-xs text-muted-foreground hover:text-coral disabled:opacity-40"
-                    >
-                      {busyAction === `remove:${fr.friendshipId}` ? "Removing..." : "Remove"}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-3 text-xs text-muted-foreground">
-                Search for a friend&apos;s username to connect and compare daily progress.
-              </p>
-            )}
+            </div>
           </Card>
-        </section>
-      )}
 
-      {/* Private Focus Competitions */}
-      {user && (
-        <section aria-labelledby="competitions-heading" className="mt-6 space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <h2 id="competitions-heading" className="text-xs font-medium text-muted-foreground">
-              Private competitions
+          <section aria-labelledby="rooms-heading-guest" className="space-y-3 lg:col-span-5">
+            <h2 id="rooms-heading-guest" className="px-1 text-xs font-medium text-muted-foreground">
+              Focus rooms (lobby preview)
             </h2>
-            <button
-              type="button"
-              onClick={() => setCreateCompOpen(true)}
-              className="press inline-flex items-center gap-1 text-xs font-semibold text-primary"
-            >
-              <Plus className="size-3.5" />
-              New challenge
-            </button>
-          </div>
+            <Card>
+              <div className="flex items-start gap-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground">
+                  <Users className="size-4" strokeWidth={1.75} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold">Shared Focus Rooms</p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    Room schemas and lobby controls are prepared for synchronized group sessions
+                    and live presence once you sign in.
+                  </p>
+                </div>
+              </div>
+            </Card>
+          </section>
+        </div>
+      ) : (
+        <>
+          {f.profileError && !profile && (
+            <Card className="mt-4 border-primary/35 bg-primary-soft/50">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold">Signed in, waiting for cloud profile</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{f.profileError}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void f.retryProfileInit()}
+                  disabled={f.profileLoading}
+                  className="press flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-ink px-4 text-xs font-semibold text-ink-foreground disabled:opacity-40"
+                >
+                  <RefreshCw className={cn("size-3.5", f.profileLoading && "animate-spin")} />
+                  {f.profileLoading ? "Retrying..." : "Retry profile setup"}
+                </button>
+              </div>
+            </Card>
+          )}
 
-          <Card>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={joinCode}
-                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                aria-label="Competition invite code"
-                placeholder="Enter invite code (e.g. A7K9P2QX)"
-                className="h-10 flex-1 rounded-full border border-border bg-background px-4 text-sm uppercase outline-hidden focus:border-primary"
-              />
-              <button
-                type="button"
-                onClick={() => void handleJoinCompetition()}
-                disabled={!joinCode.trim() || busyAction === "joinComp"}
-                className="press h-10 rounded-full bg-secondary px-4 text-xs font-semibold text-foreground disabled:opacity-40"
-              >
-                {busyAction === "joinComp" ? "Joining..." : "Join"}
-              </button>
+          <div className="mt-6 lg:grid lg:grid-cols-12 lg:items-start lg:gap-6">
+            <div className="space-y-6 lg:col-span-5">
+              <Card>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <AvatarBadge
+                      username={profile?.username ?? "Focus"}
+                      avatarId={profile?.avatarId ?? "amber"}
+                      size="lg"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-lg font-semibold">
+                        @{profile?.username ?? (f.profileLoading ? "loading" : "account")}
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 capitalize text-foreground">
+                          <Shield className="size-3 text-primary" />
+                          {profile?.privacy ?? "public"}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Sparkles className="size-3 text-primary" />
+                          Lv.{gamification.levelInfo.level} {gamification.levelInfo.title}
+                        </span>
+                      </div>
+                      {profile?.createdAtMs && (
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          Member since{" "}
+                          {new Date(profile.createdAtMs).toLocaleDateString(undefined, {
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!profile}
+                    onClick={openProfileEditor}
+                    className="press min-h-10 shrink-0 rounded-full border border-border bg-secondary px-3.5 text-xs font-medium text-foreground disabled:opacity-40"
+                  >
+                    Edit profile
+                  </button>
+                </div>
+
+                <div className="mt-5 grid grid-cols-3 gap-2 border-t border-border pt-4 text-center">
+                  <div>
+                    <p className="text-xs text-muted-foreground">Total focus</p>
+                    <p className="mt-0.5 text-base font-bold tabular-nums">
+                      {formatMinutes(
+                        Math.max(profile?.totalMinutes ?? 0, analytics.lifetimeMinutes),
+                      )}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">XP</p>
+                    <p className="mt-0.5 text-base font-bold tabular-nums">
+                      {Math.max(profile?.xp ?? 0, gamification.totalXp)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">Streak / Best</p>
+                    <p className="mt-0.5 inline-flex items-center justify-center gap-1 text-base font-bold tabular-nums">
+                      <Flame className="size-3.5 text-primary" />
+                      {gamification.streak.currentStreak}/{gamification.streak.longestStreak}d
+                    </p>
+                  </div>
+                </div>
+              </Card>
             </div>
 
-            {competitions.length > 0 ? (
-              <div className="mt-4 divide-y divide-border border-t border-border pt-2">
-                {competitions.map((comp) => (
-                  <div key={comp.id} className="flex items-center justify-between gap-3 py-3">
+            <div className="mt-6 space-y-6 lg:col-span-7 lg:mt-0">
+              {socialNotice && (
+                <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl border border-border bg-card px-4 py-2.5 text-xs text-foreground">
+                  <span>{socialNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSocialNotice(null)}
+                    aria-label="Dismiss notice"
+                    className="text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* Friends & Requests */}
+              <section aria-labelledby="friends-heading" className="space-y-3">
+                <h2 id="friends-heading" className="px-1 text-xs font-medium text-muted-foreground">
+                  Friends ({acceptedFriends.length})
+                </h2>
+
+                <Card>
+                  <div className="flex gap-2">
+                    <div className="relative min-w-0 flex-1">
+                      <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                      <input
+                        type="text"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void handleSearch();
+                        }}
+                        aria-label="Search username"
+                        placeholder="Search by username…"
+                        className="h-10 w-full min-w-0 rounded-full border border-border bg-background pr-3 pl-9 text-sm outline-hidden focus:border-primary"
+                      />
+                    </div>
                     <button
                       type="button"
-                      onClick={() => void openCompetitionDetail(comp)}
-                      className="min-w-0 flex-1 text-left"
+                      onClick={() => void handleSearch()}
+                      disabled={searching || searchTerm.trim().length < 2}
+                      className="press h-10 shrink-0 rounded-full bg-ink px-4 text-xs font-semibold text-ink-foreground disabled:opacity-40"
                     >
-                      <p className="truncate text-sm font-semibold">{comp.title}</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                        {comp.startDayKey} → {comp.endDayKey} · {comp.memberCount}{" "}
-                        {comp.memberCount === 1 ? "member" : "members"}
-                      </p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void copyInvite(comp.inviteCode)}
-                      className="press flex shrink-0 items-center gap-1 rounded-full border border-border bg-secondary px-3 py-1.5 text-xs font-medium"
-                    >
-                      {copiedCode === comp.inviteCode ? (
-                        <>
-                          <Check className="size-3 text-primary" />
-                          Copied
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="size-3" />
-                          {comp.inviteCode}
-                        </>
-                      )}
+                      {searching ? "..." : "Find"}
                     </button>
                   </div>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-3 text-xs text-muted-foreground">
-                Create a private challenge (like a 7-Day University Focus Challenge) and invite
-                friends with a code.
-              </p>
-            )}
-          </Card>
-        </section>
-      )}
 
-      {/* Future-Ready Focus Rooms Architecture Preview */}
-      <section aria-labelledby="rooms-heading" className="mt-6 space-y-3">
-        <div className="flex items-center justify-between px-1">
-          <h2 id="rooms-heading" className="text-xs font-medium text-muted-foreground">
-            Focus rooms (lobby preview)
-          </h2>
-          {user && (
-            <button
-              type="button"
-              onClick={() => setRoomOpen(true)}
-              className="press inline-flex items-center gap-1 text-xs font-semibold text-primary"
-            >
-              <Plus className="size-3.5" />
-              Create room
-            </button>
-          )}
-        </div>
-        <Card>
-          <div className="flex items-start gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground">
-              <Users className="size-4" strokeWidth={1.75} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">Shared Focus Rooms</p>
-              <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                Room schemas and lobby controls are prepared for upcoming synchronized group
-                sessions and live presence.
-              </p>
+                  {searchResults.length > 0 && (
+                    <div className="mt-3 divide-y divide-border border-t border-border pt-2">
+                      {searchResults.map((res) => {
+                        const already = friends.find((fr) => fr.otherUserId === res.userId);
+                        return (
+                          <div
+                            key={res.userId}
+                            className="flex items-center justify-between gap-3 py-2.5"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <AvatarBadge
+                                username={res.username}
+                                avatarId={res.avatarId}
+                                size="sm"
+                              />
+                              <span className="truncate text-sm font-medium">@{res.username}</span>
+                            </div>
+                            {already ? (
+                              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                                <UserCheck className="size-3.5 text-primary" />
+                                {already.status === "accepted" ? "Friends" : "Pending"}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={Boolean(busyAction)}
+                                onClick={() => void handleSendRequest(res.userId)}
+                                className="press flex min-h-10 items-center gap-1 rounded-full bg-secondary px-3.5 text-xs font-medium text-foreground disabled:opacity-40"
+                              >
+                                <UserPlus className="size-3.5" />
+                                {busyAction === `send:${res.userId}` ? "Sending..." : "Add"}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {incomingRequests.length > 0 && (
+                    <div className="mt-4 border-t border-border pt-3">
+                      <p className="mb-2 text-xs font-medium text-muted-foreground">
+                        Incoming requests
+                      </p>
+                      <div className="space-y-2">
+                        {incomingRequests.map((req) => (
+                          <div
+                            key={req.friendshipId}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-secondary/50 px-3 py-2"
+                          >
+                            <span className="min-w-0 truncate text-sm font-medium">
+                              @{req.profile?.username ?? req.otherUserId.slice(0, 8)}
+                            </span>
+                            <div className="flex shrink-0 gap-1.5">
+                              <button
+                                type="button"
+                                disabled={Boolean(busyAction)}
+                                onClick={() => void handleRespondRequest(req.friendshipId, true)}
+                                className="press min-h-10 rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground disabled:opacity-40"
+                              >
+                                {busyAction === `respond:${req.friendshipId}` ? "..." : "Accept"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(busyAction)}
+                                onClick={() => void handleRespondRequest(req.friendshipId, false)}
+                                className="press min-h-10 rounded-full bg-card px-3.5 text-xs font-medium text-muted-foreground disabled:opacity-40"
+                              >
+                                Decline
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {outgoingRequests.length > 0 && (
+                    <p className="mt-3 text-xs text-muted-foreground">
+                      {outgoingRequests.length} outgoing friend{" "}
+                      {outgoingRequests.length === 1 ? "request" : "requests"} pending.
+                    </p>
+                  )}
+
+                  {acceptedFriends.length > 0 ? (
+                    <div className="mt-4 divide-y divide-border border-t border-border pt-2">
+                      {acceptedFriends.map((fr) => (
+                        <div
+                          key={fr.friendshipId}
+                          className="flex items-center justify-between gap-3 py-2.5"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              fr.profile
+                                ? setSelectedFriend(fr.profile)
+                                : setSocialNotice(
+                                    "This friend's profile stats are currently private.",
+                                  )
+                            }
+                            className="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 text-left"
+                          >
+                            <AvatarBadge
+                              username={fr.profile?.username ?? "Friend"}
+                              avatarId={fr.profile?.avatarId ?? "slate"}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium">
+                                @{fr.profile?.username ?? "Private friend"}
+                              </p>
+                              <p className="text-[11px] text-muted-foreground tabular-nums">
+                                {fr.profile
+                                  ? `${formatMinutes(fr.profile.totalMinutes)} total · Lv.${fr.profile.level}`
+                                  : "Profile set to private"}
+                              </p>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(busyAction)}
+                            onClick={() => void handleRemoveFriend(fr.friendshipId)}
+                            aria-label={`Remove ${fr.profile?.username ?? "friend"}`}
+                            className="press min-h-10 rounded-full px-3 text-xs text-muted-foreground hover:text-coral disabled:opacity-40"
+                          >
+                            {busyAction === `remove:${fr.friendshipId}` ? "Removing..." : "Remove"}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-3 text-xs text-muted-foreground">
+                      Search for a friend&apos;s username to connect and compare daily progress.
+                    </p>
+                  )}
+                </Card>
+              </section>
+
+              {/* Private Focus Competitions */}
+              <section aria-labelledby="competitions-heading" className="space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <h2
+                    id="competitions-heading"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    Private competitions
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setCreateCompOpen(true)}
+                    className="press inline-flex min-h-10 items-center gap-1 rounded-full px-2 text-xs font-semibold text-primary"
+                  >
+                    <Plus className="size-3.5" />
+                    New challenge
+                  </button>
+                </div>
+
+                <Card>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={joinCode}
+                      onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                      aria-label="Competition invite code"
+                      placeholder="Invite code (e.g. A7K9P2QX)"
+                      className="h-10 min-w-0 flex-1 rounded-full border border-border bg-background px-4 text-sm uppercase outline-hidden focus:border-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleJoinCompetition()}
+                      disabled={!joinCode.trim() || busyAction === "joinComp"}
+                      className="press h-10 shrink-0 rounded-full bg-secondary px-4 text-xs font-semibold text-foreground disabled:opacity-40"
+                    >
+                      {busyAction === "joinComp" ? "Joining..." : "Join"}
+                    </button>
+                  </div>
+
+                  {competitions.length > 0 ? (
+                    <div className="mt-4 divide-y divide-border border-t border-border pt-2">
+                      {competitions.map((comp) => (
+                        <div key={comp.id} className="flex items-center justify-between gap-3 py-3">
+                          <button
+                            type="button"
+                            onClick={() => void openCompetitionDetail(comp)}
+                            className="min-w-0 flex-1 text-left"
+                          >
+                            <p className="truncate text-sm font-semibold">{comp.title}</p>
+                            <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                              {comp.startDayKey} → {comp.endDayKey} · {comp.memberCount}{" "}
+                              {comp.memberCount === 1 ? "member" : "members"}
+                            </p>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void copyInvite(comp.inviteCode)}
+                            className="press flex min-h-10 shrink-0 items-center gap-1 rounded-full border border-border bg-secondary px-3 text-xs font-medium"
+                          >
+                            {copiedCode === comp.inviteCode ? (
+                              <>
+                                <Check className="size-3 text-primary" />
+                                Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="size-3" />
+                                {comp.inviteCode}
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-3 text-xs text-muted-foreground">
+                      Create a private challenge (like a 7-Day University Focus Challenge) and
+                      invite friends with a code.
+                    </p>
+                  )}
+                </Card>
+              </section>
+              {/* Future-Ready Focus Rooms Architecture Preview */}
+              <section aria-labelledby="rooms-heading" className="space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <h2 id="rooms-heading" className="text-xs font-medium text-muted-foreground">
+                    Focus rooms (lobby preview)
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setRoomOpen(true)}
+                    className="press inline-flex items-center gap-1 text-xs font-semibold text-primary"
+                  >
+                    <Plus className="size-3.5" />
+                    Create room
+                  </button>
+                </div>
+                <Card>
+                  <div className="flex items-start gap-3">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground">
+                      <Users className="size-4" strokeWidth={1.75} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold">Shared Focus Rooms</p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                        Room schemas and lobby controls are prepared for upcoming synchronized group
+                        sessions and live presence.
+                      </p>
+                    </div>
+                  </div>
+                  {rooms.length > 0 && (
+                    <div className="mt-3 divide-y divide-border border-t border-border pt-2">
+                      {rooms.map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => setSelectedRoom(r)}
+                          className="press flex w-full items-center justify-between gap-2 py-2.5 text-left text-xs transition-colors hover:text-primary"
+                        >
+                          <span className="truncate font-medium">{r.name}</span>
+                          <span className="shrink-0 text-muted-foreground tabular-nums">
+                            {r.sessionMinutes}m · {r.status}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </Card>
+              </section>
             </div>
           </div>
-          {rooms.length > 0 && (
-            <div className="mt-3 divide-y divide-border border-t border-border pt-2">
-              {rooms.map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => setSelectedRoom(r)}
-                  className="press flex w-full items-center justify-between gap-2 py-2.5 text-left text-xs transition-colors hover:text-primary"
-                >
-                  <span className="truncate font-medium">{r.name}</span>
-                  <span className="shrink-0 text-muted-foreground tabular-nums">
-                    {r.sessionMinutes}m · {r.status}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </Card>
-      </section>
+        </>
+      )}
 
       {/* Edit Profile Sheet */}
       <Sheet open={editOpen} onClose={() => setEditOpen(false)} ariaLabel="Edit profile">
@@ -1129,7 +1232,6 @@ function SocialScreen() {
         )}
       </Sheet>
 
-      <div className="flex-1" />
       <BottomNav />
     </div>
   );

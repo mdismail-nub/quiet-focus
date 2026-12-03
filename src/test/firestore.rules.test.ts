@@ -73,4 +73,32 @@ describe("Firestore Security Rules & Blueprint Dirty-Dozen Invariants", () => {
     expect(serverText).toContain("checkRateLimit");
     expect(serverText).toContain("validateSessionSubmission");
   });
+
+  it("permits optional dailySessions/weeklySessions counters, allows safe owner account deletion, and defines composite indexes", () => {
+    expect(rulesText).toContain("'dailySessions'");
+    expect(rulesText).toContain("'weeklySessions'");
+    expect(rulesText).toMatch(/match \/users_private\/\{userId\}[\s\S]*?allow delete: if/);
+    expect(rulesText).toMatch(/match \/user_profiles\/\{userId\}[\s\S]*?allow delete: if/);
+    expect(rulesText).toMatch(/match \/leaderboard_entries\/\{userId\}[\s\S]*?allow delete: if/);
+
+    const indexesText = fs.readFileSync(path.join(rootDir, "firestore.indexes.json"), "utf8");
+    const parsedIndexes = JSON.parse(indexesText) as {
+      indexes?: { collectionGroup: string; fields: { fieldPath: string }[] }[];
+    };
+    expect(Array.isArray(parsedIndexes.indexes)).toBe(true);
+    expect(
+      parsedIndexes.indexes?.some(
+        (idx) =>
+          idx.collectionGroup === "leaderboard_entries" &&
+          idx.fields.some((f) => f.fieldPath === "dailyKey"),
+      ),
+    ).toBe(true);
+    expect(
+      parsedIndexes.indexes?.some(
+        (idx) =>
+          idx.collectionGroup === "focus_sessions" &&
+          idx.fields.some((f) => f.fieldPath === "endedAt"),
+      ),
+    ).toBe(true);
+  });
 });

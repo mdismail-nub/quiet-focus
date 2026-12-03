@@ -12,6 +12,7 @@ import {
   startAfter,
   where,
   writeBatch,
+  type DocumentReference,
   type DocumentSnapshot,
 } from "firebase/firestore";
 import { db, handleFirestoreError, OperationType } from "./firebase";
@@ -40,8 +41,10 @@ export interface UserProfileData {
   lastGoalDayKey: string;
   dailyKey: string;
   dailyMinutes: number;
+  dailySessions: number;
   weeklyKey: string;
   weeklyMinutes: number;
+  weeklySessions: number;
   lastSessionId: string;
   unlockedAchievementIds: string[];
   createdAtMs: number;
@@ -55,13 +58,21 @@ export interface LeaderboardRow {
   level: number;
   currentStreak: number;
   minutes: number;
+  sessions: number;
   totalMinutes: number;
   dailyMinutes: number;
   weeklyMinutes: number;
+  dailySessions: number;
+  weeklySessions: number;
   totalSessions: number;
 }
 
 export type LeaderboardPeriod = "daily" | "weekly" | "allTime" | "friends";
+
+export interface CachedLeaderboardResult {
+  rows: LeaderboardRow[];
+  cachedAt: number | null;
+}
 
 export interface FriendItem {
   friendshipId: string;
@@ -106,24 +117,57 @@ function tsToMs(val: unknown): number {
   return Date.now();
 }
 
-export function loadCachedLeaderboard(period: LeaderboardPeriod): LeaderboardRow[] {
-  if (typeof window === "undefined") return [];
+function resolveLeaderboardCacheKey(
+  period: LeaderboardPeriod,
+  subPeriod: "daily" | "weekly" | "allTime" = "daily",
+): string {
+  return period === "friends" ? `friends_${subPeriod}` : period;
+}
+
+export function loadCachedLeaderboardWithMeta(
+  period: LeaderboardPeriod,
+  subPeriod: "daily" | "weekly" | "allTime" = "daily",
+): CachedLeaderboardResult {
+  if (typeof window === "undefined") return { rows: [], cachedAt: null };
   try {
-    const raw = localStorage.getItem(`${LEADERBOARD_CACHE_PREFIX}${period}`);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    const key = resolveLeaderboardCacheKey(period, subPeriod);
+    const raw =
+      localStorage.getItem(`${LEADERBOARD_CACHE_PREFIX}${key}`) ??
+      (period === "friends" ? localStorage.getItem(`${LEADERBOARD_CACHE_PREFIX}friends`) : null);
+    if (!raw) return { rows: [], cachedAt: null };
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) {
+      return { rows: parsed as LeaderboardRow[], cachedAt: null };
+    }
+    if (parsed && typeof parsed === "object" && "rows" in parsed) {
+      const obj = parsed as { rows?: unknown; cachedAt?: unknown };
+      return {
+        rows: Array.isArray(obj.rows) ? (obj.rows as LeaderboardRow[]) : [],
+        cachedAt: typeof obj.cachedAt === "number" ? obj.cachedAt : null,
+      };
+    }
+    return { rows: [], cachedAt: null };
   } catch {
-    return [];
+    return { rows: [], cachedAt: null };
   }
 }
 
-function saveCachedLeaderboard(period: LeaderboardPeriod, rows: LeaderboardRow[]): void {
+export function loadCachedLeaderboard(
+  period: LeaderboardPeriod,
+  subPeriod: "daily" | "weekly" | "allTime" = "daily",
+): LeaderboardRow[] {
+  return loadCachedLeaderboardWithMeta(period, subPeriod).rows;
+}
+
+function saveCachedLeaderboard(cacheKey: string, rows: LeaderboardRow[]): void {
   if (typeof window === "undefined") return;
   try {
     localStorage.setItem(
-      `${LEADERBOARD_CACHE_PREFIX}${period}`,
-      JSON.stringify(rows.slice(0, 100)),
+      `${LEADERBOARD_CACHE_PREFIX}${cacheKey}`,
+      JSON.stringify({
+        cachedAt: Date.now(),
+        rows: rows.slice(0, 100),
+      }),
     );
   } catch {
     // Ignore storage limit errors
@@ -147,8 +191,10 @@ function mapProfileSnap(data: Record<string, unknown>): UserProfileData {
     lastGoalDayKey: String(data["lastGoalDayKey"] ?? ""),
     dailyKey: String(data["dailyKey"] ?? isoDayKey(Date.now())),
     dailyMinutes: Number(data["dailyMinutes"] ?? 0),
+    dailySessions: Number(data["dailySessions"] ?? 0),
     weeklyKey: String(data["weeklyKey"] ?? isoWeekKey(Date.now())),
     weeklyMinutes: Number(data["weeklyMinutes"] ?? 0),
+    weeklySessions: Number(data["weeklySessions"] ?? 0),
     lastSessionId: String(data["lastSessionId"] ?? ""),
     unlockedAchievementIds: Array.isArray(data["unlockedAchievementIds"])
       ? (data["unlockedAchievementIds"] as string[])
@@ -157,20 +203,31 @@ function mapProfileSnap(data: Record<string, unknown>): UserProfileData {
   };
 }
 
-function mapLeaderboardDoc(
+export function mapLeaderboardDoc(
   data: Record<string, unknown>,
   period: "daily" | "weekly" | "allTime",
   currentDay: string,
   currentWeek: string,
 ): LeaderboardRow {
-  const dailyMinutes =
-    String(data["dailyKey"] ?? "") === currentDay ? Number(data["dailyMinutes"] ?? 0) : 0;
-  const weeklyMinutes =
-    String(data["weeklyKey"] ?? "") === currentWeek ? Number(data["weeklyMinutes"] ?? 0) : 0;
+  const isCurrentDay = String(data["dailyKey"] ?? "") === currentDay;
+  const isCurrentWeek = String(data["weeklyKey"] ?? "") === currentWeek;
+
+  const dailyMinutes = isCurrentDay ? Number(data["dailyMinutes"] ?? 0) : 0;
+  const weeklyMinutes = isCurrentWeek ? Number(data["weeklyMinutes"] ?? 0) : 0;
   const totalMinutes = Number(data["totalMinutes"] ?? 0);
+
+  const totalSessions = Number(data["totalSessions"] ?? 0);
+  const dailySessions = isCurrentDay
+    ? Number(data["dailySessions"] ?? (dailyMinutes > 0 ? 1 : 0))
+    : 0;
+  const weeklySessions = isCurrentWeek
+    ? Number(data["weeklySessions"] ?? (weeklyMinutes > 0 ? 1 : 0))
+    : 0;
 
   const minutes =
     period === "daily" ? dailyMinutes : period === "weekly" ? weeklyMinutes : totalMinutes;
+  const sessions =
+    period === "daily" ? dailySessions : period === "weekly" ? weeklySessions : totalSessions;
 
   return {
     userId: String(data["userId"] ?? ""),
@@ -180,10 +237,13 @@ function mapLeaderboardDoc(
     level: Number(data["level"] ?? 1),
     currentStreak: Number(data["currentStreak"] ?? 0),
     minutes,
+    sessions,
     totalMinutes,
     dailyMinutes,
     weeklyMinutes,
-    totalSessions: Number(data["totalSessions"] ?? 0),
+    dailySessions,
+    weeklySessions,
+    totalSessions,
   };
 }
 
@@ -253,8 +313,10 @@ export async function ensureUserProfile(
     lastGoalDayKey: "",
     dailyKey: day,
     dailyMinutes: 0,
+    dailySessions: 0,
     weeklyKey: week,
     weeklyMinutes: 0,
+    weeklySessions: 0,
     lastSessionId: "",
     unlockedAchievementIds: [],
     createdAt: serverTimestamp(),
@@ -272,8 +334,10 @@ export async function ensureUserProfile(
     totalSessions: 0,
     dailyKey: day,
     dailyMinutes: 0,
+    dailySessions: 0,
     weeklyKey: week,
     weeklyMinutes: 0,
+    weeklySessions: 0,
     lastSessionId: "",
     updatedAt: serverTimestamp(),
   });
@@ -365,6 +429,19 @@ export async function updateUserProfile(
   };
 }
 
+function isMissingIndexError(error: unknown): boolean {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code)
+      : "";
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    code.includes("failed-precondition") ||
+    msg.toLowerCase().includes("requires an index") ||
+    msg.toLowerCase().includes("index")
+  );
+}
+
 export async function fetchLeaderboard(
   period: "daily" | "weekly" | "allTime",
   pageSize = 25,
@@ -381,34 +458,75 @@ export async function fetchLeaderboard(
   const orderField =
     period === "daily" ? "dailyMinutes" : period === "weekly" ? "weeklyMinutes" : "totalMinutes";
 
-  const constraints = [
-    where("privacy", "==", "public"),
-    orderBy(orderField, "desc"),
-    limit(pageSize),
-  ];
+  const periodFilter =
+    period === "daily"
+      ? [where("dailyKey", "==", currentDay)]
+      : period === "weekly"
+        ? [where("weeklyKey", "==", currentWeek)]
+        : [];
 
-  const q = cursorDoc
+  const indexedQuery = cursorDoc
     ? query(
         collection(db, "leaderboard_entries"),
         where("privacy", "==", "public"),
+        ...periodFilter,
         orderBy(orderField, "desc"),
         startAfter(cursorDoc),
         limit(pageSize),
       )
-    : query(collection(db, "leaderboard_entries"), ...constraints);
+    : query(
+        collection(db, "leaderboard_entries"),
+        where("privacy", "==", "public"),
+        ...periodFilter,
+        orderBy(orderField, "desc"),
+        limit(pageSize),
+      );
 
   let snap;
+  let usedPeriodIndexFallback = false;
   try {
-    snap = await getDocs(q);
+    snap = await getDocs(indexedQuery);
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, "leaderboard_entries");
+    if (period !== "allTime" && isMissingIndexError(error)) {
+      usedPeriodIndexFallback = true;
+      const fallbackLimit = Math.min(100, Math.max(pageSize * 3, 75));
+      const fallbackQuery = cursorDoc
+        ? query(
+            collection(db, "leaderboard_entries"),
+            where("privacy", "==", "public"),
+            orderBy(orderField, "desc"),
+            startAfter(cursorDoc),
+            limit(fallbackLimit),
+          )
+        : query(
+            collection(db, "leaderboard_entries"),
+            where("privacy", "==", "public"),
+            orderBy(orderField, "desc"),
+            limit(fallbackLimit),
+          );
+      try {
+        snap = await getDocs(fallbackQuery);
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.LIST, "leaderboard_entries");
+      }
+    } else {
+      handleFirestoreError(error, OperationType.LIST, "leaderboard_entries");
+    }
   }
 
-  const rows = snap.docs
-    .map((d) =>
-      mapLeaderboardDoc(d.data() as Record<string, unknown>, period, currentDay, currentWeek),
+  let mapped = snap.docs.map((d) =>
+    mapLeaderboardDoc(d.data() as Record<string, unknown>, period, currentDay, currentWeek),
+  );
+
+  if (period === "daily" || period === "weekly") {
+    mapped = mapped.filter((row) => row.minutes > 0);
+  }
+
+  const rows = mapped
+    .sort(
+      (a, b) => b.minutes - a.minutes || b.sessions - a.sessions || b.totalMinutes - a.totalMinutes,
     )
-    .sort((a, b) => b.minutes - a.minutes || b.totalMinutes - a.totalMinutes);
+    .slice(0, pageSize);
 
   if (!cursorDoc) {
     saveCachedLeaderboard(period, rows);
@@ -417,7 +535,7 @@ export async function fetchLeaderboard(
   return {
     rows,
     lastDoc: snap.docs.at(-1) ?? null,
-    hasMore: snap.docs.length === pageSize,
+    hasMore: usedPeriodIndexFallback ? false : snap.docs.length === pageSize,
   };
 }
 
@@ -431,24 +549,29 @@ export async function fetchFriendsLeaderboard(
 
   const friends = await fetchFriendships(currentUid);
   const acceptedUids = friends.filter((f) => f.status === "accepted").map((f) => f.otherUserId);
-
   const uids = Array.from(new Set([currentUid, ...acceptedUids]));
-  const rows: LeaderboardRow[] = [];
 
-  for (const uid of uids) {
-    try {
-      const snap = await getDoc(doc(db, "leaderboard_entries", uid));
-      if (!snap.exists()) continue;
-      const data = snap.data() as Record<string, unknown>;
-      if (uid !== currentUid && data["privacy"] === "private") continue;
-      rows.push(mapLeaderboardDoc(data, subPeriod, currentDay, currentWeek));
-    } catch {
-      // Skip friends who switched to private
-    }
-  }
+  const settled = await Promise.all(
+    uids.map(async (uid) => {
+      try {
+        const snap = await getDoc(doc(db, "leaderboard_entries", uid));
+        if (!snap.exists()) return null;
+        const data = snap.data() as Record<string, unknown>;
+        if (uid !== currentUid && data["privacy"] === "private") return null;
+        return mapLeaderboardDoc(data, subPeriod, currentDay, currentWeek);
+      } catch {
+        return null;
+      }
+    }),
+  );
 
-  rows.sort((a, b) => b.minutes - a.minutes || b.totalMinutes - a.totalMinutes);
-  saveCachedLeaderboard("friends", rows);
+  const rows = settled
+    .filter((r): r is LeaderboardRow => r !== null)
+    .sort(
+      (a, b) => b.minutes - a.minutes || b.sessions - a.sessions || b.totalMinutes - a.totalMinutes,
+    );
+
+  saveCachedLeaderboard(resolveLeaderboardCacheKey("friends", subPeriod), rows);
   return rows;
 }
 
@@ -476,40 +599,38 @@ export async function searchUsersByUsername(
     handleFirestoreError(error, OperationType.LIST, "usernames");
   }
 
-  const results: {
-    userId: string;
-    username: string;
-    avatarId: AvatarId;
-    privacy: PrivacySetting;
-  }[] = [];
-  for (const d of snap.docs) {
-    const uid = String(d.data()["userId"] ?? "");
-    const username = String(d.data()["username"] ?? "");
-    if (!uid || uid === currentUid) continue;
-    try {
-      const entrySnap = await getDoc(doc(db, "leaderboard_entries", uid));
-      if (entrySnap.exists()) {
+  const candidates = snap.docs
+    .map((d) => ({
+      uid: String(d.data()["userId"] ?? ""),
+      username: String(d.data()["username"] ?? ""),
+    }))
+    .filter((c) => c.uid && c.uid !== currentUid);
+
+  const settled = await Promise.all(
+    candidates.map(async (c) => {
+      try {
+        const entrySnap = await getDoc(doc(db, "leaderboard_entries", c.uid));
+        if (!entrySnap.exists()) return null;
         const entry = entrySnap.data() as Record<string, unknown>;
-        if (entry["privacy"] === "private") continue;
-        results.push({
-          userId: uid,
-          username,
+        if (entry["privacy"] === "private") return null;
+        return {
+          userId: c.uid,
+          username: c.username,
           avatarId: (entry["avatarId"] as AvatarId) ?? "amber",
           privacy: (entry["privacy"] as PrivacySetting) ?? "public",
-        });
+        };
+      } catch {
+        return {
+          userId: c.uid,
+          username: c.username,
+          avatarId: "slate" as AvatarId,
+          privacy: "friends" as PrivacySetting,
+        };
       }
-    } catch {
-      // Friends-only or private profile cannot be peeked before friendship; still allow request via username
-      results.push({
-        userId: uid,
-        username,
-        avatarId: "slate",
-        privacy: "friends",
-      });
-    }
-  }
+    }),
+  );
 
-  return results;
+  return settled.filter((item): item is NonNullable<typeof item> => item !== null);
 }
 
 export function makeFriendshipId(uidA: string, uidB: string): string {
@@ -530,43 +651,47 @@ export async function fetchFriendships(currentUid: string): Promise<FriendItem[]
   const currentDay = isoDayKey(now);
   const currentWeek = isoWeekKey(now);
 
-  const items: FriendItem[] = [];
-  for (const d of snap.docs) {
-    const data = d.data() as {
-      id: string;
-      users: string[];
-      requesterId: string;
-      recipientId: string;
-      status: "pending" | "accepted" | "rejected";
-    };
-    if (data.status === "rejected") continue;
-    const otherUserId = data.users.find((u) => u !== currentUid) ?? "";
-    if (!otherUserId) continue;
+  const rawItems = snap.docs
+    .map((d) => {
+      const data = d.data() as {
+        id: string;
+        users: string[];
+        requesterId: string;
+        recipientId: string;
+        status: "pending" | "accepted" | "rejected";
+      };
+      if (data.status === "rejected") return null;
+      const otherUserId = data.users.find((u) => u !== currentUid) ?? "";
+      if (!otherUserId) return null;
+      return { data, otherUserId };
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
-    let profile: LeaderboardRow | null = null;
-    try {
-      const entrySnap = await getDoc(doc(db, "leaderboard_entries", otherUserId));
-      if (entrySnap.exists()) {
-        const eData = entrySnap.data() as Record<string, unknown>;
-        if (eData["privacy"] !== "private") {
-          profile = mapLeaderboardDoc(eData, "allTime", currentDay, currentWeek);
+  return Promise.all(
+    rawItems.map(async ({ data, otherUserId }) => {
+      let profile: LeaderboardRow | null = null;
+      try {
+        const entrySnap = await getDoc(doc(db, "leaderboard_entries", otherUserId));
+        if (entrySnap.exists()) {
+          const eData = entrySnap.data() as Record<string, unknown>;
+          if (eData["privacy"] !== "private") {
+            profile = mapLeaderboardDoc(eData, "allTime", currentDay, currentWeek);
+          }
         }
+      } catch {
+        profile = null;
       }
-    } catch {
-      profile = null;
-    }
 
-    items.push({
-      friendshipId: data.id,
-      status: data.status,
-      requesterId: data.requesterId,
-      recipientId: data.recipientId,
-      otherUserId,
-      profile,
-    });
-  }
-
-  return items;
+      return {
+        friendshipId: data.id,
+        status: data.status,
+        requesterId: data.requesterId,
+        recipientId: data.recipientId,
+        otherUserId,
+        profile,
+      };
+    }),
+  );
 }
 
 export async function sendFriendRequest(currentUid: string, targetUid: string): Promise<void> {
@@ -779,20 +904,19 @@ export async function fetchUserCompetitions(uid: string): Promise<CompetitionSum
     handleFirestoreError(error, OperationType.LIST, "user_competitions");
   }
 
-  const results: CompetitionSummary[] = [];
-  for (const d of snap.docs) {
-    const compId = String(d.data()["competitionId"] ?? "");
-    if (!compId) continue;
-    try {
-      const compSnap = await getDoc(doc(db, "competitions", compId));
-      if (compSnap.exists()) {
-        results.push(compSnap.data() as CompetitionSummary);
+  const results = await Promise.all(
+    snap.docs.map(async (d) => {
+      const compId = String(d.data()["competitionId"] ?? "");
+      if (!compId) return null;
+      try {
+        const compSnap = await getDoc(doc(db, "competitions", compId));
+        return compSnap.exists() ? (compSnap.data() as CompetitionSummary) : null;
+      } catch {
+        return null;
       }
-    } catch {
-      // Skip inaccessible competition
-    }
-  }
-  return results;
+    }),
+  );
+  return results.filter((c): c is CompetitionSummary => c !== null);
 }
 
 export async function fetchCompetitionMembers(
@@ -821,4 +945,50 @@ export async function fetchCompetitionMembers(
       sessionsCount: Number(data["sessionsCount"] ?? 0),
     };
   });
+}
+
+async function commitDeleteChunks(refs: DocumentReference[]): Promise<void> {
+  const CHUNK = 400;
+  for (let i = 0; i < refs.length; i += CHUNK) {
+    const slice = refs.slice(i, i + CHUNK);
+    const batch = writeBatch(db);
+    for (const ref of slice) {
+      batch.delete(ref);
+    }
+    await batch.commit();
+  }
+}
+
+export async function deleteAccountCloudDocs(
+  uid: string,
+  currentProfile: UserProfileData | null,
+): Promise<void> {
+  const refs: DocumentReference[] = [];
+
+  try {
+    const compSnap = await getDocs(
+      query(collection(db, "user_competitions"), where("userId", "==", uid)),
+    );
+    compSnap.docs.forEach((d) => refs.push(d.ref));
+  } catch {
+    // Best-effort cleanup
+  }
+
+  try {
+    const friendsSnap = await getDocs(
+      query(collection(db, "friendships"), where("users", "array-contains", uid)),
+    );
+    friendsSnap.docs.forEach((d) => refs.push(d.ref));
+  } catch {
+    // Best-effort cleanup
+  }
+
+  if (currentProfile?.usernameLower) {
+    refs.push(doc(db, "usernames", currentProfile.usernameLower));
+  }
+  refs.push(doc(db, "leaderboard_entries", uid));
+  refs.push(doc(db, "user_profiles", uid));
+  refs.push(doc(db, "users_private", uid));
+
+  await commitDeleteChunks(refs);
 }

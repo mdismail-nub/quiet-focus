@@ -130,7 +130,7 @@ export function SyncStatusBanner() {
       <div
         role="status"
         aria-live="polite"
-        className="mx-auto mt-3 flex max-w-xl items-start justify-between gap-3 rounded-2xl border border-primary/30 bg-primary-soft px-4 py-3 text-xs text-foreground"
+        className="mx-auto mt-3 flex max-w-5xl items-start justify-between gap-3 rounded-2xl border border-primary/30 bg-primary-soft px-4 py-3 text-xs text-foreground"
       >
         <div className="flex items-start gap-2.5">
           <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" strokeWidth={2} />

@@ -123,11 +123,11 @@ class DeepFocusPlugin : Plugin() {
     @PluginMethod
     fun saveSelectedApps(call: PluginCall) {
         val packages = parseStringArray(call.getArray("packages"))
-        if (DeepFocusManager.shouldHideNotificationControls(context) && DeepFocusManager.isBlockingCurrentlyActive(context)) {
+        if (DeepFocusManager.isActiveLockBlockingConfigChanges(context) && DeepFocusManager.isBlockingCurrentlyActive(context)) {
             val activeSession = DeepFocusPreferences.getActiveSession(context)
             val missingExisting = activeSession.blockedPackages.any { !packages.contains(it) }
             if (missingExisting) {
-                call.reject("Cannot remove blocked apps while Strict Deep Focus is active")
+                call.reject("Cannot remove blocked apps while a locked Deep Focus session is active")
                 return
             }
         }
@@ -150,8 +150,8 @@ class DeepFocusPlugin : Plugin() {
     @PluginMethod
     fun setDeepFocusEnabled(call: PluginCall) {
         val enabled = call.getBoolean("enabled", false) ?: false
-        if (!enabled && DeepFocusManager.shouldHideNotificationControls(context) && DeepFocusManager.isBlockingCurrentlyActive(context)) {
-            call.reject("Cannot disable Deep Focus while Strict Deep Focus is active")
+        if (!enabled && DeepFocusManager.isActiveLockBlockingConfigChanges(context) && DeepFocusManager.isBlockingCurrentlyActive(context)) {
+            call.reject("Cannot disable Deep Focus while a locked Deep Focus session is active")
             return
         }
         DeepFocusPreferences.setEnabled(context, enabled)
@@ -161,8 +161,8 @@ class DeepFocusPlugin : Plugin() {
 
     @PluginMethod
     fun saveLockPolicy(call: PluginCall) {
-        if (DeepFocusManager.shouldHideNotificationControls(context) && DeepFocusManager.isBlockingCurrentlyActive(context)) {
-            call.reject("Cannot change lock policy while Strict Deep Focus is active")
+        if (DeepFocusManager.isActiveLockBlockingConfigChanges(context) && DeepFocusManager.isBlockingCurrentlyActive(context)) {
+            call.reject("Cannot change lock policy while a locked Deep Focus session is active")
             return
         }
         val policy = call.getString("lockPolicy", DeepFocusPreferences.POLICY_STANDARD)
@@ -356,6 +356,10 @@ class DeepFocusPlugin : Plugin() {
 
     @PluginMethod
     fun pauseDeepFocus(call: PluginCall) {
+        if (DeepFocusManager.shouldBlockPauseControl(context) && DeepFocusManager.isBlockingCurrentlyActive(context)) {
+            call.reject("Pausing is disabled under the active Deep Focus lock policy")
+            return
+        }
         val leftMs = call.getDouble("leftMs")?.toLong() ?: FocusNativeState.getLeftMs(context)
         DeepFocusManager.onTimerPaused(context, leftMs)
         call.resolve(DeepFocusManager.buildStatusJSObject(context))
@@ -384,12 +388,26 @@ class DeepFocusPlugin : Plugin() {
         val completed = call.getBoolean("completed", false) ?: false
         val abandoned = call.getBoolean("abandoned", false) ?: false
         val strictEmergency = call.getBoolean("strictEmergency", false) ?: false
+        if (
+            abandoned &&
+            !completed &&
+            !strictEmergency &&
+            DeepFocusManager.shouldBlockEndEarlyControl(context) &&
+            DeepFocusManager.isBlockingCurrentlyActive(context)
+        ) {
+            call.reject("Ending early is disabled under the active Deep Focus lock policy")
+            return
+        }
         DeepFocusManager.stopSessionFromPlugin(context, completed, abandoned, strictEmergency)
         call.resolve(DeepFocusManager.buildStatusJSObject(context))
     }
 
     @PluginMethod
     fun emergencyExitDeepFocus(call: PluginCall) {
+        if (!DeepFocusManager.shouldAllowEmergencyExitControl(context)) {
+            call.reject("Emergency exit is disabled in the active Custom Lock profile")
+            return
+        }
         DeepFocusManager.triggerEmergencyExit(context)
         call.resolve(DeepFocusManager.buildStatusJSObject(context))
     }
@@ -412,8 +430,8 @@ class DeepFocusPlugin : Plugin() {
 
     @PluginMethod
     fun clearDeepFocusData(call: PluginCall) {
-        if (DeepFocusManager.shouldHideNotificationControls(context) && DeepFocusManager.isBlockingCurrentlyActive(context)) {
-            call.reject("Cannot clear Deep Focus data while Strict Deep Focus is active")
+        if (DeepFocusManager.isActiveLockBlockingConfigChanges(context) && DeepFocusManager.isBlockingCurrentlyActive(context)) {
+            call.reject("Cannot clear Deep Focus data while a locked Deep Focus session is active")
             return
         }
         DeepFocusPreferences.clearAllData(context)

@@ -76,8 +76,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'userId', 'username', 'usernameLower', 'avatarId', 'privacy', 'dailyGoal',
           'totalMinutes', 'totalSessions', 'xp', 'level', 'currentStreak', 'longestStreak',
-          'lastGoalDayKey', 'dailyKey', 'dailyMinutes', 'weeklyKey', 'weeklyMinutes',
-          'lastSessionId', 'unlockedAchievementIds', 'createdAt', 'updatedAt'
+          'lastGoalDayKey', 'dailyKey', 'dailyMinutes', 'dailySessions', 'weeklyKey', 'weeklyMinutes',
+          'weeklySessions', 'lastSessionId', 'unlockedAchievementIds', 'createdAt', 'updatedAt'
         ])
         && data.userId == userId
         && isValidUsername(data.username, data.usernameLower)
@@ -93,8 +93,10 @@ service cloud.firestore {
         && data.lastGoalDayKey is string && data.lastGoalDayKey.size() <= 16
         && data.dailyKey is string && data.dailyKey.size() <= 16
         && data.dailyMinutes is int && data.dailyMinutes >= 0 && data.dailyMinutes <= 1440
+        && (!('dailySessions' in data) || (data.dailySessions is int && data.dailySessions >= 0 && data.dailySessions <= 500))
         && data.weeklyKey is string && data.weeklyKey.size() <= 16
         && data.weeklyMinutes is int && data.weeklyMinutes >= 0 && data.weeklyMinutes <= 10080
+        && (!('weeklySessions' in data) || (data.weeklySessions is int && data.weeklySessions >= 0 && data.weeklySessions <= 5000))
         && data.lastSessionId is string && data.lastSessionId.size() <= 128
         && data.unlockedAchievementIds is list
         && data.unlockedAchievementIds.size() <= 20
@@ -121,7 +123,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'userId', 'username', 'usernameLower', 'avatarId', 'privacy', 'level',
           'currentStreak', 'totalMinutes', 'totalSessions', 'dailyKey', 'dailyMinutes',
-          'weeklyKey', 'weeklyMinutes', 'lastSessionId', 'updatedAt'
+          'dailySessions', 'weeklyKey', 'weeklyMinutes', 'weeklySessions', 'lastSessionId', 'updatedAt'
         ])
         && data.userId == userId
         && isValidUsername(data.username, data.usernameLower)
@@ -133,8 +135,10 @@ service cloud.firestore {
         && data.totalSessions is int && data.totalSessions >= 0 && data.totalSessions <= 1000000
         && data.dailyKey is string && data.dailyKey.size() <= 16
         && data.dailyMinutes is int && data.dailyMinutes >= 0 && data.dailyMinutes <= 1440
+        && (!('dailySessions' in data) || (data.dailySessions is int && data.dailySessions >= 0 && data.dailySessions <= 500))
         && data.weeklyKey is string && data.weeklyKey.size() <= 16
         && data.weeklyMinutes is int && data.weeklyMinutes >= 0 && data.weeklyMinutes <= 10080
+        && (!('weeklySessions' in data) || (data.weeklySessions is int && data.weeklySessions >= 0 && data.weeklySessions <= 5000))
         && data.lastSessionId is string && data.lastSessionId.size() <= 128
         && data.updatedAt is timestamp;
     }
@@ -323,6 +327,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt'])
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isOwner(userId);
     }
 
     // Unique username index (zero PII)
@@ -377,8 +382,8 @@ service cloud.firestore {
           || (
             incoming().diff(existing()).affectedKeys().hasOnly([
               'totalMinutes', 'totalSessions', 'xp', 'level', 'currentStreak', 'longestStreak',
-              'lastGoalDayKey', 'dailyKey', 'dailyMinutes', 'weeklyKey', 'weeklyMinutes',
-              'lastSessionId', 'unlockedAchievementIds', 'updatedAt'
+              'lastGoalDayKey', 'dailyKey', 'dailyMinutes', 'dailySessions', 'weeklyKey',
+              'weeklyMinutes', 'weeklySessions', 'lastSessionId', 'unlockedAchievementIds', 'updatedAt'
             ])
             && incoming().lastSessionId != existing().lastSessionId
             && sessionExistsAfter(incoming().lastSessionId)
@@ -390,6 +395,7 @@ service cloud.firestore {
             && incoming().unlockedAchievementIds.hasAll(existing().unlockedAchievementIds)
           )
         );
+      allow delete: if isValidId(userId) && isOwner(userId);
     }
 
     // Privacy-aware leaderboard projection
@@ -423,7 +429,8 @@ service cloud.firestore {
           || (
             incoming().diff(existing()).affectedKeys().hasOnly([
               'level', 'currentStreak', 'totalMinutes', 'totalSessions',
-              'dailyKey', 'dailyMinutes', 'weeklyKey', 'weeklyMinutes', 'lastSessionId', 'updatedAt'
+              'dailyKey', 'dailyMinutes', 'dailySessions', 'weeklyKey',
+              'weeklyMinutes', 'weeklySessions', 'lastSessionId', 'updatedAt'
             ])
             && incoming().lastSessionId != existing().lastSessionId
             && sessionExistsAfter(incoming().lastSessionId)
@@ -431,6 +438,7 @@ service cloud.firestore {
             && incoming().totalSessions == existing().totalSessions + 1
           )
         );
+      allow delete: if isValidId(userId) && isOwner(userId);
     }
 
     // Immutable verified focus sessions (idempotent by sessionId)
@@ -565,7 +573,8 @@ service cloud.firestore {
         && !exists(/databases/$(database)/documents/user_competitions/$(docId))
         && isValidUserCompetition(incoming(), docId)
         && existsAfter(/databases/$(database)/documents/competitions/$(incoming().competitionId)/members/$(request.auth.uid));
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isValidId(docId) && isSignedIn() && existing().userId == request.auth.uid;
     }
 
     // Future-ready focus rooms

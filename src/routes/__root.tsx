@@ -161,11 +161,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
-      <body>
+      <body suppressHydrationWarning>
         {children}
         <Scripts />
       </body>
@@ -250,12 +250,30 @@ function RootComponent() {
   useEffect(() => {
     const onSelectStart = (e: Event) => {
       const target = e.target as HTMLElement | null;
-      if (target?.closest?.("input, textarea, [contenteditable='true'], [data-selectable='true']"))
+      if (
+        target?.closest?.(
+          "input, textarea, select, [contenteditable='true'], [data-selectable='true']",
+        )
+      ) {
         return;
+      }
       e.preventDefault();
     };
+    const onDragStart = (e: DragEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target instanceof HTMLImageElement ||
+        target?.closest?.("img:not([data-selectable='true']), svg:not([data-selectable='true'])")
+      ) {
+        e.preventDefault();
+      }
+    };
     document.addEventListener("selectstart", onSelectStart);
-    return () => document.removeEventListener("selectstart", onSelectStart);
+    document.addEventListener("dragstart", onDragStart);
+    return () => {
+      document.removeEventListener("selectstart", onSelectStart);
+      document.removeEventListener("dragstart", onDragStart);
+    };
   }, []);
 
   useEffect(() => {
@@ -333,10 +351,7 @@ function RootComponent() {
       <AppErrorBoundary>
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
         <FocusProvider>
-          {/* Bottom padding reserves room for the sticky BottomNav plus the
-              Android gesture bar / iOS home indicator, so the last card is
-              never hidden underneath the nav (see Progress Level card). */}
-          <div className="mx-auto w-full max-w-xl px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] sm:px-6">
+          <div className="mx-auto w-full max-w-5xl px-4 pb-[env(safe-area-inset-bottom)] sm:px-6">
             <SyncStatusBanner />
             <Outlet />
           </div>

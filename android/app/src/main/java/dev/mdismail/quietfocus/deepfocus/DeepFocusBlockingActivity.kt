@@ -255,8 +255,10 @@ class DeepFocusBlockingActivity : AppCompatActivity() {
             "$attempts distractions redirected this session"
         }
 
-        val isStrict = lockPolicy == DeepFocusPreferences.POLICY_STRICT ||
+        val isStrictEndLocked = lockPolicy == DeepFocusPreferences.POLICY_STRICT ||
             (lockPolicy == DeepFocusPreferences.POLICY_CUSTOM && !activeSession.customConfig.allowEndEarly)
+        val allowEmergencyExit = lockPolicy == DeepFocusPreferences.POLICY_STRICT ||
+            (lockPolicy == DeepFocusPreferences.POLICY_CUSTOM && activeSession.customConfig.allowEmergencyExit)
 
         policyBadge.text = when (lockPolicy) {
             DeepFocusPreferences.POLICY_STRICT -> "STRICT DEEP FOCUS"
@@ -265,7 +267,7 @@ class DeepFocusBlockingActivity : AppCompatActivity() {
         }
 
         emergencyPanel.visibility = View.GONE
-        if (isStrict) {
+        if (isStrictEndLocked && allowEmergencyExit) {
             secondaryButton.text = "Strict Mode Lock · Emergency exit"
             secondaryButton.setOnClickListener {
                 emergencyPanel.visibility = if (emergencyPanel.visibility == View.VISIBLE) {
@@ -273,6 +275,11 @@ class DeepFocusBlockingActivity : AppCompatActivity() {
                 } else {
                     View.VISIBLE
                 }
+            }
+        } else if (isStrictEndLocked) {
+            secondaryButton.text = "Locked until timer completes"
+            secondaryButton.setOnClickListener {
+                openFocusHome()
             }
         } else {
             secondaryButton.text = "Adjust session in Focus"

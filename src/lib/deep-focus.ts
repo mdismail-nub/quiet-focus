@@ -378,6 +378,12 @@ export function canPauseSessionFreely(params: {
   return true;
 }
 
+export function canUseEmergencyExit(config: DeepFocusConfig): boolean {
+  if (config.lockPolicy === "strict") return true;
+  if (config.lockPolicy === "custom") return config.customConfig.allowEmergencyExit;
+  return true;
+}
+
 export function getMostAttemptedBlockedApp(
   stats: DeepFocusStats,
 ): { packageName: string; appName: string; count: number } | null {
@@ -416,9 +422,13 @@ export function formatLockPolicyDescription(
     return "Selected apps stay blocked until the timer finishes. No casual pause or end button; includes a 5-second emergency hold recovery path.";
   }
   if (policy === "custom") {
-    const pauseNote = custom?.allowPause ? "Pausing lifts block" : "Stays blocked if paused";
-    const endNote = custom?.allowEndEarly ? "Normal end allowed" : "Protected end flow";
-    return `${pauseNote} · ${endNote}.`;
+    const pauseNote = custom?.allowPause ? "Pausing allowed" : "Pause locked";
+    const endNote = custom?.allowEndEarly ? "Normal end allowed" : "End early locked";
+    const emergencyNote =
+      custom?.allowEndEarly || custom?.allowEmergencyExit !== false
+        ? "5s emergency hold enabled"
+        : "Emergency exit disabled";
+    return `${pauseNote} · ${endNote} · ${emergencyNote}.`;
   }
   return "Selected apps stay blocked while focusing. You can pause or end your session normally from Focus.";
 }

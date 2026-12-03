@@ -282,3 +282,13 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+
+## Firebase Authentication & Authorized Domains
+
+Google Sign-In requires every deployment and preview hostname to be explicitly authorized in Firebase Authentication before `signInWithPopup` or `signInWithRedirect` can complete:
+
+1. Open **Firebase Console → Authentication → Settings → Authorized domains**.
+2. Keep `localhost` enabled for local development and ensure your production web domain (e.g. `quiet-focus.vercel.app`) plus any active preview or staging hostname are listed.
+3. Verify the **Google** sign-in provider is enabled under **Authentication → Sign-in method** and that the corresponding Web SDK configuration is present in your environment variables (`VITE_FIREBASE_*` or `src/lib/firebase.ts` config fallback).
+4. If using a custom domain or restricted OAuth client in **Google Cloud Console → APIs & Services → Credentials**, ensure the OAuth Web Client ID includes the matching **Authorized JavaScript origins** and Firebase handler redirect URI (`https://<authDomain>/__/auth/handler`).
+

@@ -24,6 +24,7 @@ import { useOrientationImmersive } from "@/lib/use-orientation";
 import { isCapacitorAndroid } from "@/lib/capacitor-native";
 import {
   canPauseSessionFreely,
+  canUseEmergencyExit,
   formatLockPolicyLabel,
   hasLiveBlockingCapability,
 } from "@/lib/deep-focus";
@@ -156,9 +157,18 @@ function FocusScreen() {
       ? Math.min(100, Math.round((todayMinutes / settings.dailyGoal) * 100))
       : 0;
 
+  const allowEmergencyExit = canUseEmergencyExit(f.deepFocusConfig);
+
   return (
     <SplashLaunchGate>
-      <div className="screen-in relative mx-auto flex min-h-dvh w-full max-w-md flex-col">
+      <div
+        className={cn(
+          "screen-in relative mx-auto flex min-h-dvh w-full flex-col",
+          active
+            ? "max-w-md pb-6"
+            : "max-w-md pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:max-w-4xl lg:pb-10",
+        )}
+      >
         {hasCustomBg && f.customBackgroundUrl && (
           <div
             aria-hidden="true"
@@ -178,329 +188,413 @@ function FocusScreen() {
         <div className={cn("relative z-10 flex flex-1 flex-col", hasCustomBg && "text-white")}>
           <Header onImmersive={enterImmersive} contrastOverBg={hasCustomBg} />
 
-          <div className="mt-1 flex items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <h1 className="text-[26px] font-semibold tracking-tight">{heading}</h1>
-              <p
-                className={cn(
-                  "mt-0.5 text-sm",
-                  hasCustomBg ? "text-white/80" : "text-muted-foreground",
-                )}
-              >
-                {subheading}
-              </p>
-            </div>
-            <CloudMascot expression={mascotExpression} size="sm" />
-          </div>
-
-          {/* Minimal today goal + streak dashboard strip when idle */}
-          {!active && (
-            <div
-              className={cn(
-                "mt-3 flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-xs",
-                hasCustomBg
-                  ? "border-white/20 bg-black/30 text-white backdrop-blur-md"
-                  : "border-border bg-card/85 text-foreground",
-              )}
-            >
-              <div className="flex min-w-0 flex-1 items-center gap-2">
-                <Target className="size-3.5 shrink-0 text-primary" />
-                <span className="truncate font-medium">
-                  Today: <strong className="tabular-nums">{todayMinutes}m</strong>
-                  {settings.dailyGoal > 0 ? (
-                    <span
-                      className={cn(
-                        "ml-0.5 tabular-nums",
-                        hasCustomBg ? "text-white/70" : "text-muted-foreground",
-                      )}
-                    >
-                      / {settings.dailyGoal}m ({goalPct}%)
-                    </span>
-                  ) : null}
-                </span>
-              </div>
-              <span
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 font-semibold",
-                  hasCustomBg ? "bg-white/15 text-white" : "bg-primary-soft text-foreground",
-                )}
-              >
-                <Flame className="size-3 text-primary" />
-                {formatStreakDays(currentStreak)}
-              </span>
-            </div>
-          )}
-
-          {/* Optional lightweight session label */}
-          <div className="mt-2.5 min-h-7">
-            {!active ? (
-              <input
-                type="text"
-                value={timer.label}
-                maxLength={60}
-                aria-label="Session focus task"
-                placeholder="Add a focus task (optional)"
-                onChange={(e) => f.setLabel(e.target.value)}
-                className={cn(
-                  "w-full border-b border-transparent bg-transparent py-1 text-sm focus:outline-hidden",
-                  hasCustomBg
-                    ? "text-white placeholder:text-white/65 focus:border-white/40"
-                    : "text-foreground placeholder:text-muted-foreground/70 focus:border-border",
-                )}
-              />
-            ) : timer.label.trim() ? (
-              <p
-                className={cn(
-                  "truncate py-1 text-sm font-medium",
-                  hasCustomBg ? "text-white/90" : "text-foreground/85",
-                )}
-              >
-                {timer.label.trim()}
-              </p>
-            ) : null}
-          </div>
-
-          <div className="flex flex-1 flex-col justify-center py-4">
-            <TimerRing
-              progress={progress}
-              ringFill={hasCustomBg ? "rgba(14, 16, 22, 0.56)" : "var(--color-card)"}
-              trackStroke={hasCustomBg ? "rgba(255, 255, 255, 0.24)" : "var(--color-track)"}
-            >
-              <span className="text-[11px] font-semibold tracking-[0.18em] text-primary">
-                {timer.kind === "break" ? "BREAK" : "FOCUS SESSION"}
-              </span>
-              <span
-                className={cn(
-                  "mt-2 text-6xl font-bold tracking-tight tabular-nums",
-                  hasCustomBg && "text-white",
-                )}
-                aria-live="off"
-              >
-                {f.ready ? formatClock(f.left) : "--:--"}
-              </span>
-              <span
-                className={cn(
-                  "mt-3 max-w-[180px] truncate text-sm",
-                  hasCustomBg ? "text-white/75" : "text-muted-foreground",
-                )}
-              >
-                {timer.kind === "break" ? "Step back and rest." : "One thing at a time."}
-              </span>
-            </TimerRing>
-          </div>
-
-          {/* Quiet utility strip: ambient sound, custom background & pomodoro status */}
           <div
             className={cn(
-              "mb-3 flex flex-wrap items-center justify-center gap-1.5 text-xs",
-              hasCustomBg ? "text-white/80" : "text-muted-foreground",
+              "flex flex-1 flex-col",
+              !active && "lg:my-auto lg:grid lg:grid-cols-12 lg:items-center lg:gap-10",
             )}
           >
-            <button
-              type="button"
-              onClick={() => setAmbientOpen(true)}
-              className={cn(
-                "press flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors",
-                hasCustomBg
-                  ? "bg-black/30 text-white backdrop-blur-md hover:bg-black/45"
-                  : "hover:bg-secondary hover:text-foreground",
-              )}
-            >
-              {settings.ambient === "off" || settings.ambientPaused ? (
-                <VolumeX className="size-3.5" strokeWidth={1.75} />
-              ) : (
-                <Volume2 className="size-3.5 text-primary" strokeWidth={1.75} />
-              )}
-              <span>
-                Sound: {ambientLabel}
-                {settings.ambient !== "off" && settings.ambientPaused ? " (Paused)" : ""}
-              </span>
-            </button>
+            <div className={cn("flex flex-1 flex-col", !active && "lg:col-span-7")}>
+              <div className="mt-1 flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <h1 className="text-[26px] font-semibold tracking-tight">{heading}</h1>
+                  <p
+                    className={cn(
+                      "mt-0.5 text-sm",
+                      hasCustomBg ? "text-white/80" : "text-muted-foreground",
+                    )}
+                  >
+                    {subheading}
+                  </p>
+                </div>
+                <CloudMascot expression={mascotExpression} size="sm" />
+              </div>
 
-            <button
-              type="button"
-              onClick={() => setBgOpen(true)}
-              aria-label="Customize focus background"
-              className={cn(
-                "press flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors",
-                hasCustomBg
-                  ? "bg-black/30 text-white backdrop-blur-md hover:bg-black/45"
-                  : "hover:bg-secondary hover:text-foreground",
-              )}
-            >
-              <ImageIcon
-                className={cn("size-3.5", hasCustomBg && "text-primary")}
-                strokeWidth={1.75}
-              />
-              <span>{hasCustomBg ? "Background: On" : "Background"}</span>
-            </button>
+              {/* Optional lightweight session label */}
+              <div className="mt-2.5 min-h-7">
+                {!active ? (
+                  <input
+                    type="text"
+                    value={timer.label}
+                    maxLength={60}
+                    aria-label="Session focus task"
+                    placeholder="Add a focus task (optional)"
+                    onChange={(e) => f.setLabel(e.target.value)}
+                    className={cn(
+                      "w-full border-b border-transparent bg-transparent py-1 text-sm focus:outline-hidden",
+                      hasCustomBg
+                        ? "text-white placeholder:text-white/65 focus:border-white/40"
+                        : "text-foreground placeholder:text-muted-foreground/70 focus:border-border",
+                    )}
+                  />
+                ) : timer.label.trim() ? (
+                  <p
+                    className={cn(
+                      "truncate py-1 text-sm font-medium",
+                      hasCustomBg ? "text-white/90" : "text-foreground/85",
+                    )}
+                  >
+                    {timer.label.trim()}
+                  </p>
+                ) : null}
+              </div>
 
-            <Link
-              to="/deep-focus"
-              aria-label="Configure Deep Focus app blocking"
-              className={cn(
-                "press flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors",
-                hasCustomBg
-                  ? "bg-black/30 text-white backdrop-blur-md hover:bg-black/45"
-                  : "hover:bg-secondary hover:text-foreground",
-              )}
-            >
-              <Shield
-                className={cn(
-                  "size-3.5",
-                  f.ready && f.deepFocusConfig.enabled ? "text-primary" : "",
-                )}
-                strokeWidth={1.75}
-              />
-              <span>
-                {!f.ready || !f.deepFocusConfig.enabled
-                  ? "Deep Focus: Off"
-                  : isAndroid && !deepFocusCapable
-                    ? "Deep Focus: Setup needed"
-                    : isAndroid && f.deepFocusBlockingNow
-                      ? `Deep Focus: Active · ${pluralize(f.deepFocusConfig.selectedPackages.length, "app")}`
-                      : `Deep Focus: ${pluralize(f.deepFocusConfig.selectedPackages.length, "app")} · ${formatLockPolicyLabel(f.deepFocusConfig.lockPolicy).replace(" Mode", "")}`}
-              </span>
-            </Link>
-
-            {settings.pomodoro && (
-              <span
-                className={cn(
-                  "rounded-full px-2 py-0.5",
-                  hasCustomBg ? "bg-black/25 text-white/85 backdrop-blur-md" : "",
-                )}
-              >
-                · {settings.breakMinutes}m break
-              </span>
-            )}
-          </div>
-
-          {!active && (
-            <div className="mb-4 grid grid-cols-4 gap-2" role="radiogroup" aria-label="Duration">
-              {PRESETS.map((m) => (
-                <Chip
-                  key={m}
-                  selected={timer.minutes === m}
-                  contrastOverBg={hasCustomBg}
-                  onClick={() => f.selectMinutes(m)}
+              <div className="flex flex-1 flex-col justify-center py-4">
+                <TimerRing
+                  progress={progress}
+                  ringFill={hasCustomBg ? "rgba(14, 16, 22, 0.56)" : "var(--color-card)"}
+                  trackStroke={hasCustomBg ? "rgba(255, 255, 255, 0.24)" : "var(--color-track)"}
                 >
-                  {m} min
-                </Chip>
-              ))}
-              <Chip
-                selected={isCustom}
-                contrastOverBg={hasCustomBg}
-                onClick={() => setCustomOpen(true)}
-              >
-                {isCustom ? `${timer.minutes} min` : "Custom"}
-              </Chip>
-            </div>
-          )}
+                  <span className="text-[11px] font-semibold tracking-[0.18em] text-primary">
+                    {timer.kind === "break" ? "BREAK" : "FOCUS SESSION"}
+                  </span>
+                  <span
+                    className={cn(
+                      "mt-2 text-5xl font-bold tracking-tight tabular-nums sm:text-6xl",
+                      hasCustomBg && "text-white",
+                    )}
+                    aria-live="off"
+                  >
+                    {f.ready ? formatClock(f.left) : "--:--"}
+                  </span>
+                  <span
+                    className={cn(
+                      "mt-3 max-w-[180px] truncate text-sm",
+                      hasCustomBg ? "text-white/75" : "text-muted-foreground",
+                    )}
+                  >
+                    {timer.kind === "break" ? "Step back and rest." : "One thing at a time."}
+                  </span>
+                </TimerRing>
+              </div>
 
-          <div className="space-y-1 pb-2">
-            {timer.status === "idle" && (
-              <PillButton
-                onClick={f.start}
-                className={hasCustomBg ? "!bg-white !text-neutral-950 hover:!bg-white/90" : ""}
-              >
-                Start Focus
-              </PillButton>
-            )}
-            {timer.status === "running" &&
-              (canPauseSessionFreely({
-                config: f.deepFocusConfig,
-                timerKind: timer.kind,
-                isAndroid,
-                permissions: f.deepFocusPermissions,
-              }) ? (
-                <PillButton
-                  onClick={f.pause}
-                  className={hasCustomBg ? "!bg-white !text-neutral-950 hover:!bg-white/90" : ""}
-                >
-                  Pause
-                </PillButton>
-              ) : (
+              {active && (
                 <div
                   className={cn(
-                    "flex h-14 w-full items-center justify-center gap-2 rounded-full border text-sm font-semibold",
-                    hasCustomBg
-                      ? "border-white/25 bg-black/40 text-white backdrop-blur-md"
-                      : "border-primary/30 bg-primary-soft text-foreground",
+                    "mb-3 flex flex-wrap items-center justify-center gap-1.5 text-xs",
+                    hasCustomBg ? "text-white/80" : "text-muted-foreground",
                   )}
                 >
-                  <Lock className="size-4 text-primary" />
-                  <span>Strict Deep Focus Active</span>
-                </div>
-              ))}
-            {timer.status === "paused" && (
-              <PillButton
-                onClick={f.resume}
-                className={hasCustomBg ? "!bg-white !text-neutral-950 hover:!bg-white/90" : ""}
-              >
-                Resume
-              </PillButton>
-            )}
-            {active ? (
-              f.deepFocusStrictLockActive ? (
-                <div className="pt-1">
-                  <PillButton
-                    variant="ghost"
-                    onClick={() => setEmergencySheetOpen(true)}
-                    className={
-                      hasCustomBg ? "!text-white/85 hover:!bg-white/10 hover:!text-white" : ""
-                    }
+                  <button
+                    type="button"
+                    onClick={() => setAmbientOpen(true)}
+                    className={cn(
+                      "press flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors",
+                      hasCustomBg
+                        ? "bg-black/30 text-white backdrop-blur-md hover:bg-black/45"
+                        : "hover:bg-secondary hover:text-foreground",
+                    )}
                   >
-                    Emergency exit
-                  </PillButton>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2">
-                  <PillButton
-                    variant="ghost"
-                    onClick={f.reset}
-                    className={
-                      hasCustomBg ? "!text-white/85 hover:!bg-white/10 hover:!text-white" : ""
-                    }
+                    {settings.ambient === "off" || settings.ambientPaused ? (
+                      <VolumeX className="size-3.5" strokeWidth={1.75} />
+                    ) : (
+                      <Volume2 className="size-3.5 text-primary" strokeWidth={1.75} />
+                    )}
+                    <span>
+                      Sound: {ambientLabel}
+                      {settings.ambient !== "off" && settings.ambientPaused ? " (Paused)" : ""}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setBgOpen(true)}
+                    aria-label="Customize focus background"
+                    className={cn(
+                      "press flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors",
+                      hasCustomBg
+                        ? "bg-black/30 text-white backdrop-blur-md hover:bg-black/45"
+                        : "hover:bg-secondary hover:text-foreground",
+                    )}
                   >
-                    Reset
-                  </PillButton>
-                  <PillButton
-                    variant="ghost"
-                    onClick={() => {
-                      if (timer.kind === "break") {
-                        f.end();
-                      } else {
-                        setConfirmEnd(true);
-                      }
-                    }}
-                    className={
-                      hasCustomBg ? "!text-white/85 hover:!bg-white/10 hover:!text-white" : ""
-                    }
-                  >
-                    {timer.kind === "break" ? "Skip break" : "End session"}
-                  </PillButton>
+                    <ImageIcon
+                      className={cn("size-3.5", hasCustomBg && "text-primary")}
+                      strokeWidth={1.75}
+                    />
+                    <span>{hasCustomBg ? "Background: On" : "Background"}</span>
+                  </button>
                 </div>
-              )
-            ) : recentSessions.length > 0 ? (
-              <Link
-                to="/progress"
-                className={cn(
-                  "mt-2 flex items-center justify-between rounded-2xl border px-3.5 py-2.5 text-xs transition-colors",
-                  hasCustomBg
-                    ? "border-white/20 bg-black/30 text-white/85 backdrop-blur-md hover:bg-black/40"
-                    : "border-border bg-card/75 text-muted-foreground hover:text-foreground",
+              )}
+
+              {!active && (
+                <div
+                  className="mb-4 grid grid-cols-4 gap-2"
+                  role="radiogroup"
+                  aria-label="Duration"
+                >
+                  {PRESETS.map((m) => (
+                    <Chip
+                      key={m}
+                      selected={timer.minutes === m}
+                      contrastOverBg={hasCustomBg}
+                      onClick={() => f.selectMinutes(m)}
+                    >
+                      {m} min
+                    </Chip>
+                  ))}
+                  <Chip
+                    selected={isCustom}
+                    contrastOverBg={hasCustomBg}
+                    onClick={() => setCustomOpen(true)}
+                  >
+                    {isCustom ? `${timer.minutes} min` : "Custom"}
+                  </Chip>
+                </div>
+              )}
+
+              <div className="space-y-1 pb-2">
+                {timer.status === "idle" && (
+                  <PillButton
+                    onClick={f.start}
+                    className={hasCustomBg ? "!bg-white !text-neutral-950 hover:!bg-white/90" : ""}
+                  >
+                    Start Focus
+                  </PillButton>
                 )}
-              >
-                <span className="truncate">
-                  Recent:{" "}
-                  {recentSessions
-                    .map((s) => `${s.minutes}m${s.label ? ` · ${s.label}` : ""}`)
-                    .join("  •  ")}
-                </span>
-                <ChevronRight className="size-3.5 shrink-0" />
-              </Link>
-            ) : (
-              <div className="h-4" />
+                {timer.status === "running" &&
+                  (canPauseSessionFreely({
+                    config: f.deepFocusConfig,
+                    timerKind: timer.kind,
+                    isAndroid,
+                    permissions: f.deepFocusPermissions,
+                  }) ? (
+                    <PillButton
+                      onClick={f.pause}
+                      className={
+                        hasCustomBg ? "!bg-white !text-neutral-950 hover:!bg-white/90" : ""
+                      }
+                    >
+                      Pause
+                    </PillButton>
+                  ) : (
+                    <div
+                      className={cn(
+                        "flex h-14 w-full items-center justify-center gap-2 rounded-full border text-sm font-semibold",
+                        hasCustomBg
+                          ? "border-white/25 bg-black/40 text-white backdrop-blur-md"
+                          : "border-primary/30 bg-primary-soft text-foreground",
+                      )}
+                    >
+                      <Lock className="size-4 text-primary" />
+                      <span>Strict Deep Focus Active</span>
+                    </div>
+                  ))}
+                {timer.status === "paused" && (
+                  <PillButton
+                    onClick={f.resume}
+                    className={hasCustomBg ? "!bg-white !text-neutral-950 hover:!bg-white/90" : ""}
+                  >
+                    Resume
+                  </PillButton>
+                )}
+                {active &&
+                  (f.deepFocusStrictLockActive ? (
+                    allowEmergencyExit ? (
+                      <div className="pt-1">
+                        <PillButton
+                          variant="ghost"
+                          onClick={() => setEmergencySheetOpen(true)}
+                          className={
+                            hasCustomBg ? "!text-white/85 hover:!bg-white/10 hover:!text-white" : ""
+                          }
+                        >
+                          Emergency exit
+                        </PillButton>
+                      </div>
+                    ) : (
+                      <p
+                        className={cn(
+                          "pt-2 text-center text-xs font-medium",
+                          hasCustomBg ? "text-white/75" : "text-muted-foreground",
+                        )}
+                      >
+                        Locked until timer completes
+                      </p>
+                    )
+                  ) : (
+                    <div className="grid grid-cols-2">
+                      <PillButton
+                        variant="ghost"
+                        onClick={f.reset}
+                        className={
+                          hasCustomBg ? "!text-white/85 hover:!bg-white/10 hover:!text-white" : ""
+                        }
+                      >
+                        Reset
+                      </PillButton>
+                      <PillButton
+                        variant="ghost"
+                        onClick={() => {
+                          if (timer.kind === "break") {
+                            f.end();
+                          } else {
+                            setConfirmEnd(true);
+                          }
+                        }}
+                        className={
+                          hasCustomBg ? "!text-white/85 hover:!bg-white/10 hover:!text-white" : ""
+                        }
+                      >
+                        {timer.kind === "break" ? "Skip break" : "End session"}
+                      </PillButton>
+                    </div>
+                  ))}
+              </div>
+            </div>
+
+            {!active && (
+              <div className="mt-3 flex flex-col gap-3 lg:col-span-5 lg:mt-0">
+                <div
+                  className={cn(
+                    "flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-xs",
+                    hasCustomBg
+                      ? "border-white/20 bg-black/30 text-white backdrop-blur-md"
+                      : "border-border bg-card/85 text-foreground",
+                  )}
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <Target className="size-3.5 shrink-0 text-primary" />
+                    <span className="truncate font-medium">
+                      Today: <strong className="tabular-nums">{todayMinutes}m</strong>
+                      {settings.dailyGoal > 0 ? (
+                        <span
+                          className={cn(
+                            "ml-0.5 tabular-nums",
+                            hasCustomBg ? "text-white/70" : "text-muted-foreground",
+                          )}
+                        >
+                          / {settings.dailyGoal}m ({goalPct}%)
+                        </span>
+                      ) : null}
+                    </span>
+                  </div>
+                  <span
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 font-semibold",
+                      hasCustomBg ? "bg-white/15 text-white" : "bg-primary-soft text-foreground",
+                    )}
+                  >
+                    <Flame className="size-3 text-primary" />
+                    {formatStreakDays(currentStreak)}
+                  </span>
+                </div>
+
+                <div
+                  className={cn(
+                    "flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border p-2.5 text-xs lg:flex-col lg:items-stretch lg:gap-1 lg:p-3",
+                    hasCustomBg
+                      ? "border-white/20 bg-black/30 text-white/85 backdrop-blur-md"
+                      : "border-border bg-card/85 text-muted-foreground",
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setAmbientOpen(true)}
+                    className={cn(
+                      "press flex min-h-9 items-center gap-2 rounded-xl px-2.5 py-1.5 transition-colors lg:justify-between",
+                      hasCustomBg
+                        ? "hover:bg-white/10 hover:text-white"
+                        : "hover:bg-secondary hover:text-foreground",
+                    )}
+                  >
+                    <span className="flex items-center gap-2">
+                      {settings.ambient === "off" || settings.ambientPaused ? (
+                        <VolumeX className="size-3.5" strokeWidth={1.75} />
+                      ) : (
+                        <Volume2 className="size-3.5 text-primary" strokeWidth={1.75} />
+                      )}
+                      <span>
+                        Sound: {ambientLabel}
+                        {settings.ambient !== "off" && settings.ambientPaused ? " (Paused)" : ""}
+                      </span>
+                    </span>
+                    <ChevronRight className="hidden size-3.5 lg:block" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setBgOpen(true)}
+                    aria-label="Customize focus background"
+                    className={cn(
+                      "press flex min-h-9 items-center gap-2 rounded-xl px-2.5 py-1.5 transition-colors lg:justify-between",
+                      hasCustomBg
+                        ? "hover:bg-white/10 hover:text-white"
+                        : "hover:bg-secondary hover:text-foreground",
+                    )}
+                  >
+                    <span className="flex items-center gap-2">
+                      <ImageIcon
+                        className={cn("size-3.5", hasCustomBg && "text-primary")}
+                        strokeWidth={1.75}
+                      />
+                      <span>{hasCustomBg ? "Background: On" : "Background"}</span>
+                    </span>
+                    <ChevronRight className="hidden size-3.5 lg:block" />
+                  </button>
+
+                  <Link
+                    to="/deep-focus"
+                    aria-label="Configure Deep Focus app blocking"
+                    className={cn(
+                      "press flex min-h-9 items-center gap-2 rounded-xl px-2.5 py-1.5 transition-colors lg:justify-between",
+                      hasCustomBg
+                        ? "hover:bg-white/10 hover:text-white"
+                        : "hover:bg-secondary hover:text-foreground",
+                    )}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Shield
+                        className={cn(
+                          "size-3.5",
+                          f.ready && f.deepFocusConfig.enabled ? "text-primary" : "",
+                        )}
+                        strokeWidth={1.75}
+                      />
+                      <span>
+                        {!f.ready || !f.deepFocusConfig.enabled
+                          ? "Deep Focus: Off"
+                          : isAndroid && !deepFocusCapable
+                            ? "Deep Focus: Setup needed"
+                            : isAndroid && f.deepFocusBlockingNow
+                              ? `Deep Focus: Active · ${pluralize(f.deepFocusConfig.selectedPackages.length, "app")}`
+                              : `Deep Focus: ${pluralize(f.deepFocusConfig.selectedPackages.length, "app")} · ${formatLockPolicyLabel(f.deepFocusConfig.lockPolicy).replace(" Mode", "")}`}
+                      </span>
+                    </span>
+                    <ChevronRight className="hidden size-3.5 lg:block" />
+                  </Link>
+
+                  {settings.pomodoro && (
+                    <span
+                      className={cn(
+                        "rounded-xl px-2.5 py-1.5 text-center lg:text-left",
+                        hasCustomBg ? "bg-white/10 text-white/85" : "bg-secondary/50",
+                      )}
+                    >
+                      Pomodoro: {settings.breakMinutes}m break after focus
+                    </span>
+                  )}
+                </div>
+
+                {recentSessions.length > 0 && (
+                  <Link
+                    to="/progress"
+                    className={cn(
+                      "flex items-center justify-between rounded-2xl border px-4 py-3 text-xs transition-colors",
+                      hasCustomBg
+                        ? "border-white/20 bg-black/30 text-white/85 backdrop-blur-md hover:bg-black/40"
+                        : "border-border bg-card/75 text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <span className="truncate">
+                      Recent:{" "}
+                      {recentSessions
+                        .map((s) => `${s.minutes}m${s.label ? ` · ${s.label}` : ""}`)
+                        .join("  •  ")}
+                    </span>
+                    <ChevronRight className="size-3.5 shrink-0" />
+                  </Link>
+                )}
+              </div>
             )}
           </div>
 
@@ -595,7 +689,7 @@ function Chip({
       aria-checked={selected}
       {...p}
       className={cn(
-        "press h-11 rounded-full border text-sm font-medium transition-colors",
+        "press h-11 rounded-full border px-1 text-xs font-medium whitespace-nowrap transition-colors sm:text-sm",
         contrastOverBg
           ? selected
             ? "border-primary bg-primary text-white shadow-xs"

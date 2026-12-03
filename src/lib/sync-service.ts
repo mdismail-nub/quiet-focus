@@ -3,6 +3,8 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
+  orderBy,
   query,
   serverTimestamp,
   where,
@@ -18,10 +20,10 @@ import {
   isoDayKey,
   isoWeekKey,
   normalizeSession,
-  validateSessionSubmission,
   type FocusSessionRecord,
   type PendingSyncItem,
   type SyncStatus,
+  validateSessionSubmission,
 } from "./gamification";
 import type { Session } from "./stats";
 import { getApiBaseUrl, isCapacitorNative, resolveApiUrl } from "./capacitor-native";
@@ -84,6 +86,88 @@ export function removeFromSyncQueue(sessionId: string): PendingSyncItem[] {
 export function computeBackoffDelayMs(attempts: number): number {
   const exp = Math.min(5, Math.max(0, attempts));
   return Math.min(60_000, 2000 * Math.pow(2, exp));
+}
+
+export function mergeSessionsLocalAndCloud(
+  localSessions: FocusSessionRecord[],
+  cloudSessions: FocusSessionRecord[],
+): FocusSessionRecord[] {
+  const byId = new Map<string, FocusSessionRecord>();
+  for (const s of localSessions) {
+    const norm = normalizeSession(s);
+    byId.set(norm.id, norm);
+  }
+  for (const c of cloudSessions) {
+    const norm = normalizeSession(c);
+    const existing = byId.get(norm.id);
+    if (!existing) {
+      byId.set(norm.id, { ...norm, synced: true });
+    } else if (!existing.synced) {
+      byId.set(norm.id, {
+        ...existing,
+        synced: true,
+        ...(norm.syncedAt !== undefined ? { syncedAt: norm.syncedAt } : {}),
+      });
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => a.endedAt - b.endedAt);
+}
+
+export async function fetchUserCloudSessions(uid: string): Promise<FocusSessionRecord[]> {
+  let snap;
+  try {
+    snap = await getDocs(
+      query(
+        collection(db, "focus_sessions"),
+        where("userId", "==", uid),
+        orderBy("endedAt", "desc"),
+        limit(200),
+      ),
+    );
+  } catch (error) {
+    const raw = error instanceof Error ? error.message : String(error);
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? String((error as { code?: unknown }).code)
+        : "";
+    if (
+      code.includes("failed-precondition") ||
+      raw.toLowerCase().includes("requires an index") ||
+      raw.toLowerCase().includes("index")
+    ) {
+      try {
+        snap = await getDocs(
+          query(collection(db, "focus_sessions"), where("userId", "==", uid), limit(200)),
+        );
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.LIST, "focus_sessions");
+      }
+    } else {
+      handleFirestoreError(error, OperationType.LIST, "focus_sessions");
+    }
+  }
+
+  return snap.docs.map((d) => {
+    const data = d.data() as Record<string, unknown>;
+    const syncedAtVal = data["syncedAt"];
+    const syncedAtMs =
+      syncedAtVal &&
+      typeof syncedAtVal === "object" &&
+      "toMillis" in syncedAtVal &&
+      typeof (syncedAtVal as { toMillis: () => number }).toMillis === "function"
+        ? (syncedAtVal as { toMillis: () => number }).toMillis()
+        : Date.now();
+    const labelStr = typeof data["label"] === "string" ? data["label"].trim() : "";
+    return normalizeSession({
+      id: String(data["sessionId"] ?? d.id),
+      startedAt: Number(data["startedAt"] ?? 0),
+      endedAt: Number(data["endedAt"] ?? 0),
+      minutes: Number(data["minutes"] ?? 1),
+      ...(labelStr ? { label: labelStr } : {}),
+      synced: true,
+      syncedAt: syncedAtMs,
+    });
+  });
 }
 
 export async function checkServerConnectivity(timeoutMs = 3500): Promise<boolean> {
@@ -189,25 +273,30 @@ export async function syncPendingSessions(options: {
     };
   }
 
-  let profileData = profileSnap.data() as {
-    username: string;
-    usernameLower: string;
-    avatarId: string;
-    privacy: string;
-    dailyGoal: number;
-    totalMinutes: number;
-    totalSessions: number;
-    xp: number;
-    level: number;
-    currentStreak: number;
-    longestStreak: number;
-    lastGoalDayKey: string;
-    dailyKey: string;
-    dailyMinutes: number;
-    weeklyKey: string;
-    weeklyMinutes: number;
-    lastSessionId: string;
-    unlockedAchievementIds: string[];
+  const rawProfile = profileSnap.data() as Record<string, unknown>;
+  let profileData = {
+    username: String(rawProfile["username"] ?? "focus_user"),
+    usernameLower: String(rawProfile["usernameLower"] ?? "focus_user"),
+    avatarId: String(rawProfile["avatarId"] ?? "amber"),
+    privacy: String(rawProfile["privacy"] ?? "public"),
+    dailyGoal: Number(rawProfile["dailyGoal"] ?? 60),
+    totalMinutes: Number(rawProfile["totalMinutes"] ?? 0),
+    totalSessions: Number(rawProfile["totalSessions"] ?? 0),
+    xp: Number(rawProfile["xp"] ?? 0),
+    level: Number(rawProfile["level"] ?? 1),
+    currentStreak: Number(rawProfile["currentStreak"] ?? 0),
+    longestStreak: Number(rawProfile["longestStreak"] ?? 0),
+    lastGoalDayKey: String(rawProfile["lastGoalDayKey"] ?? ""),
+    dailyKey: String(rawProfile["dailyKey"] ?? isoDayKey(now)),
+    dailyMinutes: Number(rawProfile["dailyMinutes"] ?? 0),
+    dailySessions: Number(rawProfile["dailySessions"] ?? 0),
+    weeklyKey: String(rawProfile["weeklyKey"] ?? isoWeekKey(now)),
+    weeklyMinutes: Number(rawProfile["weeklyMinutes"] ?? 0),
+    weeklySessions: Number(rawProfile["weeklySessions"] ?? 0),
+    lastSessionId: String(rawProfile["lastSessionId"] ?? ""),
+    unlockedAchievementIds: Array.isArray(rawProfile["unlockedAchievementIds"])
+      ? (rawProfile["unlockedAchievementIds"] as string[])
+      : [],
   };
 
   // Load user's joined competitions once so synced minutes also update competition standings
@@ -384,11 +473,23 @@ export async function syncPendingSessions(options: {
         : profileData.dailyKey === currentDay
           ? profileData.dailyMinutes
           : 0;
+    const nextDailySessions =
+      item.dayKey === currentDay
+        ? (profileData.dailyKey === currentDay ? profileData.dailySessions : 0) + 1
+        : profileData.dailyKey === currentDay
+          ? profileData.dailySessions
+          : 0;
     const nextWeeklyMinutes =
       item.weekKey === currentWeek
         ? (profileData.weeklyKey === currentWeek ? profileData.weeklyMinutes : 0) + item.minutes
         : profileData.weeklyKey === currentWeek
           ? profileData.weeklyMinutes
+          : 0;
+    const nextWeeklySessions =
+      item.weekKey === currentWeek
+        ? (profileData.weeklyKey === currentWeek ? profileData.weeklySessions : 0) + 1
+        : profileData.weeklyKey === currentWeek
+          ? profileData.weeklySessions
           : 0;
 
     const nextLongestStreak = Math.max(
@@ -427,8 +528,10 @@ export async function syncPendingSessions(options: {
       lastGoalDayKey: nextLastGoalDayKey,
       dailyKey: currentDay,
       dailyMinutes: nextDailyMinutes,
+      dailySessions: nextDailySessions,
       weeklyKey: currentWeek,
       weeklyMinutes: nextWeeklyMinutes,
+      weeklySessions: nextWeeklySessions,
       lastSessionId: item.sessionId,
       unlockedAchievementIds: mergedAchIds,
       updatedAt: serverTimestamp(),
@@ -442,8 +545,10 @@ export async function syncPendingSessions(options: {
       totalSessions: nextTotalSessions,
       dailyKey: currentDay,
       dailyMinutes: nextDailyMinutes,
+      dailySessions: nextDailySessions,
       weeklyKey: currentWeek,
       weeklyMinutes: nextWeeklyMinutes,
+      weeklySessions: nextWeeklySessions,
       lastSessionId: item.sessionId,
       updatedAt: serverTimestamp(),
     });
@@ -517,8 +622,10 @@ export async function syncPendingSessions(options: {
         lastGoalDayKey: nextLastGoalDayKey,
         dailyKey: currentDay,
         dailyMinutes: nextDailyMinutes,
+        dailySessions: nextDailySessions,
         weeklyKey: currentWeek,
         weeklyMinutes: nextWeeklyMinutes,
+        weeklySessions: nextWeeklySessions,
         lastSessionId: item.sessionId,
         unlockedAchievementIds: mergedAchIds,
       };
