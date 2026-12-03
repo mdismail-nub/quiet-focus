@@ -15,8 +15,8 @@ export function TimerRing({
   const c = 2 * Math.PI * r;
   return (
     <div
-      className="relative mx-auto"
-      style={{ width: size, height: size, maxWidth: "78vw", maxHeight: "78vw" }}
+      className="relative mx-auto aspect-square"
+      style={{ width: `min(${size}px, 76vw, 100%)`, maxWidth: "100%" }}
     >
       <svg viewBox="0 0 100 100" className="size-full -rotate-90">
         <circle cx="50" cy="50" r={r} fill={ringFill} stroke={trackStroke} strokeWidth="1.6" />

@@ -470,8 +470,8 @@ function SocialScreen() {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold">Shared Focus Rooms</p>
                   <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    Room schemas and lobby controls are prepared for synchronized group sessions
-                    and live presence once you sign in.
+                    Room schemas and lobby controls are prepared for synchronized group sessions and
+                    live presence once you sign in.
                   </p>
                 </div>
               </div>

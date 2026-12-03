@@ -51,8 +51,8 @@ function tryAutoRecoverDynamicImportError(): boolean {
 
 function NotFoundComponent() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
+    <div className="flex min-h-dvh w-full items-center justify-center bg-background px-4">
+      <div className="w-full text-center sm:max-w-md">
         <h1 className="text-7xl font-bold text-foreground">404</h1>
         <h2 className="mt-4 text-xl font-semibold text-foreground">Page not found</h2>
         <p className="mt-2 text-sm text-muted-foreground">
@@ -83,8 +83,8 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   }, [error, isChunkError]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
+    <div className="flex min-h-dvh w-full items-center justify-center bg-background px-4">
+      <div className="w-full text-center sm:max-w-md">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
           {isChunkError ? "Updating app" : "This page didn't load"}
         </h1>
@@ -204,8 +204,8 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, AppErro
         "Something unexpected happened. Your focus data remains saved on this device.",
       );
       return (
-        <div className="flex min-h-screen items-center justify-center bg-background px-4">
-          <div className="max-w-md text-center">
+        <div className="flex min-h-dvh w-full items-center justify-center bg-background px-4">
+          <div className="w-full text-center sm:max-w-md">
             <h1 className="text-xl font-semibold tracking-tight text-foreground">
               {isChunkError ? "Updating app" : "Something went wrong"}
             </h1>
@@ -351,7 +351,7 @@ function RootComponent() {
       <AppErrorBoundary>
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
         <FocusProvider>
-          <div className="mx-auto w-full max-w-5xl px-4 pb-[env(safe-area-inset-bottom)] sm:px-6">
+          <div className="mx-auto w-full max-w-5xl pt-[max(env(safe-area-inset-top,0px),var(--safe-area-inset-top,0px))] pr-[max(1rem,env(safe-area-inset-right,0px),var(--safe-area-inset-right,0px))] pb-[max(env(safe-area-inset-bottom,0px),var(--safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px),var(--safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px),var(--safe-area-inset-right,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px),var(--safe-area-inset-left,0px))]">
             <SyncStatusBanner />
             <Outlet />
           </div>

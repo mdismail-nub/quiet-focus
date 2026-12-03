@@ -31,8 +31,7 @@ export function getAuthErrorPresentation(
 ): AuthErrorPresentation {
   const code = errorCode?.trim() || null;
   const raw = errorMessage?.trim() || "Could not complete Google Sign-In. Please try again.";
-  const isDomainError =
-    code === "auth/unauthorized-domain" || /not authorized/i.test(raw);
+  const isDomainError = code === "auth/unauthorized-domain" || /not authorized/i.test(raw);
   const isPopupError =
     code === "auth/popup-blocked" ||
     code === "auth/popup-closed-by-user" ||

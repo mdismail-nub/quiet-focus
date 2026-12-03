@@ -17,7 +17,9 @@ vi.mock("@/lib/focus-store", async () => {
   };
 });
 
-import { AuthErrorAlert, BottomNav } from "@/components/ui-kit";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { AuthErrorAlert, BottomNav, Sheet } from "@/components/ui-kit";
 import { computeAnalytics, computeGamificationSummary } from "@/lib/gamification";
 import * as socialService from "@/lib/social-service";
 import { getAuthErrorPresentation } from "@/lib/utils";
@@ -441,5 +443,67 @@ describe("UI layout, navigation, empty/error states & auth errors", () => {
       widgetsRender.getByRole("radiogroup", { name: "Widget color style" }).className,
     ).toContain("min-[360px]:grid-cols-2");
     widgetsRender.unmount();
+  });
+
+  it("renders bottom Sheet full-width on mobile with sm:max-w-md only on larger viewports", () => {
+    render(
+      <Sheet open onClose={() => {}} ariaLabel="End session confirmation">
+        <h2>End this session?</h2>
+      </Sheet>,
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "End session confirmation" });
+    expect(dialog.className).toContain("w-full");
+    expect(dialog.className).toContain("sm:max-w-md");
+    expect(dialog.className).not.toMatch(/(^|\s)max-w-md(\s|$)/);
+    expect(dialog.className).toContain("rounded-t-[28px]");
+    expect(dialog.className).toContain("env(safe-area-inset-bottom)");
+  });
+
+  it("removes unconditional max-w-md from FocusScreen while keeping desktop/tablet framing", async () => {
+    focusMockHolder.current = makeFocusStub({
+      timer: {
+        kind: "focus",
+        status: "running",
+        minutes: 25,
+        focusMinutes: 25,
+        label: "",
+        endAt: Date.now() + 60_000,
+        leftMs: 60_000,
+      },
+      left: 60_000,
+    });
+
+    const activeRender = await renderRoute("/");
+    const screenRoot = activeRender.container.querySelector(".screen-in");
+    expect(screenRoot?.className).toContain("w-full");
+    expect(screenRoot?.className).toContain("md:max-w-lg");
+    expect(screenRoot?.className).not.toMatch(/(^|\s)max-w-md(\s|$)/);
+    activeRender.unmount();
+  });
+
+  it("keeps Android native WebView, manifest, and styles configured for full-width edge-to-edge layout", () => {
+    const rootDir = resolve(process.cwd());
+    const manifest = readFileSync(
+      resolve(rootDir, "android/app/src/main/AndroidManifest.xml"),
+      "utf8",
+    );
+    const mainActivity = readFileSync(
+      resolve(rootDir, "android/app/src/main/java/dev/mdismail/quietfocus/MainActivity.java"),
+      "utf8",
+    );
+    const stylesV28 = readFileSync(
+      resolve(rootDir, "android/app/src/main/res/values-v28/styles.xml"),
+      "utf8",
+    );
+    const capConfig = readFileSync(resolve(rootDir, "capacitor.config.ts"), "utf8");
+
+    expect(manifest).toContain('android:resizeableActivity="true"');
+    expect(mainActivity).toContain("WindowCompat.setDecorFitsSystemWindows(window, false)");
+    expect(mainActivity).toContain("setUseWideViewPort(true)");
+    expect(mainActivity).toContain("LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES");
+    expect(stylesV28).toContain("windowLayoutInDisplayCutoutMode");
+    expect(capConfig).toContain('initialViewportFitValueHint: "cover"');
+    expect(capConfig).toContain("overlaysWebView: true");
   });
 });

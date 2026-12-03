@@ -4,6 +4,7 @@ const config: CapacitorConfig = {
   appId: "dev.mdismail.quietfocus",
   appName: "Focus",
   webDir: "dist/client",
+  backgroundColor: "#F7F6F2",
   android: {
     allowMixedContent: false,
     captureInput: true,
@@ -18,8 +19,12 @@ const config: CapacitorConfig = {
       splashFullScreen: false,
       splashImmersive: false,
     },
+    SystemBars: {
+      insetsHandling: "css",
+      initialViewportFitValueHint: "cover",
+    },
     StatusBar: {
-      overlaysWebView: false,
+      overlaysWebView: true,
       style: "LIGHT",
       backgroundColor: "#F7F6F2",
     },

@@ -116,7 +116,7 @@ export function LandscapeFocus({ onExit }: { onExit: () => void }) {
   return (
     <div
       className={cn(
-        "landscape-in landscape-stage fixed inset-0 z-40 flex h-dvh w-screen flex-col justify-between overflow-hidden select-none",
+        "landscape-in landscape-stage fixed inset-0 z-40 flex h-dvh w-full flex-col justify-between overflow-hidden select-none",
         "pl-[max(1.5rem,env(safe-area-inset-left))] pr-[max(1.5rem,env(safe-area-inset-right))]",
         "pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]",
         "sm:px-10 sm:py-7",

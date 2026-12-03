@@ -138,10 +138,10 @@
   }
 }
 @utility screen-in {
-  animation: screen-in 320ms ease-out both;
+  animation: screen-in 320ms ease-out backwards;
 }
 @utility landscape-in {
-  animation: landscape-in 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: landscape-in 380ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 @utility done-pop {
   animation: done-pop 520ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
@@ -192,11 +192,19 @@
     opacity: 0;
     transform: translateY(6px);
   }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 @keyframes landscape-in {
   from {
     opacity: 0;
     transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 @keyframes done-pop {
@@ -316,6 +324,10 @@
     /* `manipulation` disables double-tap-to-zoom (the main cause of
        accidental text selection on mobile) while keeping pinch-zoom
        available, unlike user-scalable=no in the viewport meta tag. */
+    width: 100%;
+    min-height: 100%;
+    background-color: var(--color-background);
+    overflow-x: clip;
     touch-action: manipulation;
     overscroll-behavior-y: none;
   }
@@ -333,6 +345,9 @@
   }
 
   body {
+    width: 100%;
+    min-height: 100dvh;
+    overflow-x: clip;
     background-color: var(--color-background);
     color: var(--color-foreground);
     font-family: var(--font-sans);

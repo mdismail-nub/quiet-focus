@@ -165,8 +165,8 @@ function FocusScreen() {
         className={cn(
           "screen-in relative mx-auto flex min-h-dvh w-full flex-col",
           active
-            ? "max-w-md pb-6"
-            : "max-w-md pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:max-w-4xl lg:pb-10",
+            ? "pb-6 md:max-w-lg"
+            : "pb-[calc(6.25rem+max(env(safe-area-inset-bottom),var(--safe-area-inset-bottom,0px)))] md:max-w-2xl lg:max-w-4xl lg:pb-10",
         )}
       >
         {hasCustomBg && f.customBackgroundUrl && (
@@ -937,7 +937,7 @@ function Completed({ onImmersive }: { onImmersive: () => void }) {
   const celebrationCopy = pickCompletionMessage(sessions.length);
 
   return (
-    <div className="screen-in relative mx-auto flex min-h-dvh w-full max-w-md flex-col">
+    <div className="screen-in relative mx-auto flex min-h-dvh w-full flex-col md:max-w-lg">
       {hasCustomBg && f.customBackgroundUrl && (
         <div
           aria-hidden="true"

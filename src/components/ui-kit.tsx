@@ -24,6 +24,7 @@ import {
   type HTMLAttributes,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { cn, getAuthErrorPresentation } from "@/lib/utils";
 import { PWAInstallHeaderButton } from "@/components/PWAControls";
 import { AVATAR_OPTIONS, type AvatarId, type SyncStatus } from "@/lib/gamification";
@@ -194,7 +195,8 @@ export function PillButton({
         "press inline-flex w-full items-center justify-center gap-2 rounded-full font-semibold transition-colors disabled:opacity-40",
         size === "sm" ? "min-h-11 px-4 py-2 text-sm" : "min-h-14 px-5 py-3 text-[15px]",
         variant === "primary" && "bg-ink text-ink-foreground",
-        variant === "outline" && "border border-border bg-card text-foreground hover:bg-secondary/60",
+        variant === "outline" &&
+          "border border-border bg-card text-foreground hover:bg-secondary/60",
         variant === "ghost" && "min-h-11 py-2 text-muted-foreground hover:text-foreground",
         variant === "danger" && "bg-coral text-primary-foreground",
         className,
@@ -220,7 +222,7 @@ export function BottomNav() {
     "press flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground";
   const activeClass = "!bg-secondary !text-foreground font-semibold";
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-3 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center pt-2 pr-[max(0.75rem,env(safe-area-inset-right,0px),var(--safe-area-inset-right,0px))] pb-[calc(0.75rem+max(env(safe-area-inset-bottom),var(--safe-area-inset-bottom,0px)))] pl-[max(0.75rem,env(safe-area-inset-left,0px),var(--safe-area-inset-left,0px))] lg:hidden">
       <nav
         aria-label="Primary navigation"
         className="pointer-events-auto flex w-full max-w-sm items-center gap-1 rounded-full border border-border bg-card/95 p-1.5 shadow-[0_8px_28px_-8px_rgba(0,0,0,0.14)] backdrop-blur-md"
@@ -277,7 +279,7 @@ export function Sheet({
   }, [open, onClose]);
 
   if (!open) return null;
-  return (
+  const content = (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-ink/35 backdrop-blur-[2px] sm:items-center"
       onPointerDown={(e) => {
@@ -294,13 +296,14 @@ export function Sheet({
         role="dialog"
         aria-modal="true"
         aria-label={ariaLabel}
-        className="screen-in max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-[28px] bg-card p-6 pb-[calc(2rem+env(safe-area-inset-bottom))] text-foreground shadow-xl sm:mx-4 sm:rounded-[28px] sm:pb-6"
+        className="screen-in max-h-[88dvh] w-full overflow-y-auto rounded-t-[28px] bg-card pt-6 pr-[max(1.5rem,env(safe-area-inset-right,0px),var(--safe-area-inset-right,0px))] pb-[calc(2rem+max(env(safe-area-inset-bottom),var(--safe-area-inset-bottom,0px)))] pl-[max(1.5rem,env(safe-area-inset-left,0px),var(--safe-area-inset-left,0px))] text-foreground shadow-xl sm:mx-4 sm:max-w-md sm:rounded-[28px] sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         {children}
       </div>
     </div>
   );
+  return typeof document !== "undefined" ? createPortal(content, document.body) : content;
 }
 
 export function AvatarBadge({

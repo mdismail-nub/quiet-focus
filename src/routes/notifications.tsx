@@ -328,506 +328,513 @@ export function NotificationsScreen() {
         <div className="space-y-6">
           {/* Permission & Connectivity Status */}
           <Card>
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <NotificationMascot
-              category={p.enabled && perm === "granted" ? "focus" : "motivation"}
-              size="sm"
-            />
-            <div>
-              <p className="text-sm font-semibold">Browser permission</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {perm === "granted"
-                  ? f.pushSubscribed
-                    ? "Ready for active sessions and background push reminders."
-                    : "Ready for local notifications on this device."
-                  : perm === "denied"
-                    ? "Blocked in browser settings. Focus will never re-prompt automatically."
-                    : perm === "unsupported"
-                      ? "This browser does not expose the Notifications API."
-                      : "We only ask for permission after you tap Enable below."}
-              </p>
-            </div>
-          </div>
-          <span
-            data-testid="permission-status-badge"
-            className={cn(
-              "inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-semibold",
-              badge.tone,
-            )}
-          >
-            {badge.label}
-          </span>
-        </div>
-
-        {f.notificationSupport.iosNeedsHomeScreen && (
-          <div className="mt-3 rounded-2xl border border-border bg-secondary/50 p-3 text-xs text-muted-foreground">
-            iOS requires adding this PWA to your Home Screen before Web Push notifications can be
-            delivered.
-          </div>
-        )}
-
-        {isOffline && (
-          <div
-            data-testid="offline-scheduling-notice"
-            className="mt-3 flex items-start gap-2.5 rounded-2xl border border-primary/30 bg-primary-soft p-3 text-xs"
-          >
-            <WifiOff className="mt-0.5 size-4 shrink-0 text-primary" />
-            <span>
-              Background push scheduling is unavailable while offline. Your notification preferences
-              are saved locally in IndexedDB and will sync automatically when back online.
-            </span>
-          </div>
-        )}
-
-        {!isOffline && f.pushSyncPending && (
-          <p className="mt-3 text-xs text-muted-foreground">Syncing updated reminder schedule…</p>
-        )}
-
-        {perm === "default" && (
-          <div className="mt-4">
-            <PillButton onClick={() => void handleEnableNotifications()} disabled={enabling}>
-              <span className="inline-flex items-center gap-2">
-                <Bell className="size-4" />
-                {enabling ? "Requesting permission…" : "Enable Focus Notifications"}
-              </span>
-            </PillButton>
-          </div>
-        )}
-
-        {perm === "denied" && (
-          <div className="mt-4 space-y-2.5 rounded-2xl border border-border bg-secondary/60 p-3 text-xs text-muted-foreground">
-            <div className="flex items-start gap-2.5">
-              <BellOff className="mt-0.5 size-4 shrink-0 text-coral" />
-              <span>
-                {isAndroidNative
-                  ? "Notifications are blocked in Android Settings. Open app notification settings to turn alerts back on."
-                  : "To turn notifications back on, open your browser's site permissions for this page, switch Notifications to Allow, and reload."}
-              </span>
-            </div>
-            {isAndroidNative && (
-              <button
-                type="button"
-                onClick={() => void openNativeNotificationSettings()}
-                className="press flex min-h-10 w-full items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground"
-              >
-                <ExternalLink className="size-3.5 text-primary" />
-                Open Android notification settings
-              </button>
-            )}
-          </div>
-        )}
-
-        {isAndroidNative && !ignoringBatteryOpt && (
-          <div className="mt-3 space-y-2 rounded-2xl border border-primary/30 bg-primary-soft p-3 text-xs">
-            <div className="flex items-start gap-2.5">
-              <BatteryCharging className="mt-0.5 size-4 shrink-0 text-primary" />
-              <span>
-                Battery optimization is active. For ultra-reliable background timers on Android,
-                allow unrestricted battery usage for Focus.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => void openNativeBatteryOptimizationSettings()}
-              className="press flex min-h-9 w-full items-center justify-center gap-1.5 rounded-full bg-card px-3 text-xs font-semibold text-foreground"
-            >
-              Allow unrestricted background timer
-            </button>
-          </div>
-        )}
-
-        {(actionMessage || f.notificationSyncError) && (
-          <p className="mt-3 text-xs font-medium text-foreground">
-            {actionMessage ?? f.notificationSyncError}
-          </p>
-        )}
-      </Card>
-
-      {/* Master & Category Controls */}
-      <section>
-        <p className="mb-2 px-1 text-xs font-medium text-muted-foreground">Categories</p>
-        <Card className="py-1">
-          <Row
-            label="Enable all notifications"
-            hint={p.enabled ? "Focus Companion alerts active" : "All companion notifications paused"}
-          >
-            <Toggle
-              label="Enable all notifications"
-              on={p.enabled && perm === "granted"}
-              disabled={enabling || perm === "denied" || perm === "unsupported"}
-              onChange={(v) => void handleMasterToggle(v)}
-            />
-          </Row>
-          <Row
-            label="Session completion notifications"
-            hint="Congratulates you with total focused duration when a session ends"
-          >
-            <Toggle
-              label="Session completion notifications"
-              on={p.sessionCompletion}
-              disabled={!p.enabled}
-              onChange={(v) => f.setNotificationPrefs({ sessionCompletion: v })}
-            />
-          </Row>
-          <Row
-            label="Ongoing session notification"
-            hint="Shows task & expected finish snapshot while focusing (no live countdown)"
-          >
-            <Toggle
-              label="Ongoing session notification"
-              on={p.sessionOngoing}
-              disabled={!p.enabled}
-              onChange={(v) => f.setNotificationPrefs({ sessionOngoing: v })}
-            />
-          </Row>
-          <Row label="Daily motivational reminders" hint="Friendly, non-judgmental check-ins">
-            <Toggle
-              label="Daily motivational reminders"
-              on={p.dailyMotivation}
-              disabled={!p.enabled}
-              onChange={(v) => f.setNotificationPrefs({ dailyMotivation: v })}
-            />
-          </Row>
-          <Row
-            label="Break reminders"
-            hint="Offers a short break after focus & notifies when your break ends"
-          >
-            <Toggle
-              label="Break reminders"
-              on={p.breakReminders}
-              disabled={!p.enabled}
-              onChange={(v) => f.setNotificationPrefs({ breakReminders: v })}
-            />
-          </Row>
-        </Card>
-      </section>
-
-      {/* Preview & Test */}
-      <section>
-        <p className="mb-2 px-1 text-xs font-medium text-muted-foreground">Preview &amp; test</p>
-        <Card>
-          <div
-            className="flex flex-wrap gap-1.5"
-            role="tablist"
-            aria-label="Notification category previews"
-          >
-            {PREVIEW_TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={previewCategory === tab.id}
-                onClick={() => setPreviewCategory(tab.id)}
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <NotificationMascot
+                  category={p.enabled && perm === "granted" ? "focus" : "motivation"}
+                  size="sm"
+                />
+                <div>
+                  <p className="text-sm font-semibold">Browser permission</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {perm === "granted"
+                      ? f.pushSubscribed
+                        ? "Ready for active sessions and background push reminders."
+                        : "Ready for local notifications on this device."
+                      : perm === "denied"
+                        ? "Blocked in browser settings. Focus will never re-prompt automatically."
+                        : perm === "unsupported"
+                          ? "This browser does not expose the Notifications API."
+                          : "We only ask for permission after you tap Enable below."}
+                  </p>
+                </div>
+              </div>
+              <span
+                data-testid="permission-status-badge"
                 className={cn(
-                  "press min-h-9 rounded-full px-3 text-xs font-semibold transition-colors",
-                  previewCategory === tab.id
-                    ? "bg-ink text-ink-foreground"
-                    : "bg-secondary text-muted-foreground hover:text-foreground",
+                  "inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-semibold",
+                  badge.tone,
                 )}
               >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <NotificationPreviewCard category={previewCategory} className="mt-4" />
-
-          <div className="mt-4 flex flex-col gap-2">
-            <PillButton
-              variant="outline"
-              disabled={testing || perm !== "granted"}
-              onClick={() => void handleTest()}
-            >
-              <span className="inline-flex items-center gap-2">
-                <Send className="size-4" />
-                {testing ? "Sending test…" : "Send test notification"}
+                {badge.label}
               </span>
-            </PillButton>
-            {perm !== "granted" && (
-              <p className="text-center text-xs text-muted-foreground">
-                {perm === "denied"
-                  ? "Allow notifications in your browser site settings first to send a test alert."
-                  : perm === "unsupported"
-                    ? "System notifications are unsupported in this browser."
-                    : "Tap Enable Focus Notifications above first to send a test alert."}
-              </p>
-            )}
-            {testResult && (
-              <p className="text-center text-xs text-muted-foreground">{testResult}</p>
-            )}
-            <p className="flex items-center justify-center gap-1.5 pt-1 text-[11px] text-muted-foreground">
-              <ShieldCheck className="size-3.5 text-primary" />
-              <span>Anonymous push registration · never restarts sessions automatically</span>
-            </p>
-          </div>
-        </Card>
-      </section>
-      </div>
-
-      <div className="mt-6 space-y-6 lg:mt-0">
-      {/* Daily Motivation Schedule */}
-      <section>
-        <p className="mb-2 px-1 text-xs font-medium text-muted-foreground">
-          Daily motivational schedule
-        </p>
-        <Card className="py-1">
-        <Row label="Daily reminder count" hint="Choose 1, 2, or 3 reminders per active day">
-          <div
-            className="flex shrink-0 rounded-full bg-secondary p-1"
-            role="radiogroup"
-            aria-label="Daily reminder count"
-          >
-            {([1, 2, 3] as const).map((count) => (
-              <button
-                key={count}
-                type="button"
-                role="radio"
-                aria-checked={p.dailyCount === count}
-                onClick={() => f.setNotificationPrefs({ dailyCount: count })}
-                className={cn(
-                  "press min-h-9 min-w-10 rounded-full px-3 text-sm tabular-nums",
-                  p.dailyCount === count
-                    ? "bg-card font-semibold shadow-sm"
-                    : "text-muted-foreground",
-                )}
-              >
-                {count}
-              </button>
-            ))}
-          </div>
-        </Row>
-
-        <Row
-          label="Morning reminder time"
-          hint={`Suggested: ${formatHHMM12Hour(SUGGESTED_REMINDER_TIMES.morning)}`}
-        >
-          <input
-            type="time"
-            aria-label="Morning reminder time"
-            value={p.morningTime}
-            onChange={(e) => f.setNotificationPrefs({ morningTime: e.target.value })}
-            className="min-h-11 rounded-xl border border-border bg-secondary/50 px-3 text-sm font-medium tabular-nums"
-          />
-        </Row>
-
-        <Row
-          label="Afternoon reminder time"
-          hint={`Suggested: ${formatHHMM12Hour(SUGGESTED_REMINDER_TIMES.afternoon)}`}
-        >
-          <input
-            type="time"
-            aria-label="Afternoon reminder time"
-            value={p.afternoonTime}
-            onChange={(e) => f.setNotificationPrefs({ afternoonTime: e.target.value })}
-            className="min-h-11 rounded-xl border border-border bg-secondary/50 px-3 text-sm font-medium tabular-nums"
-          />
-        </Row>
-
-        <Row
-          label="Evening reminder time"
-          hint={`Suggested: ${formatHHMM12Hour(SUGGESTED_REMINDER_TIMES.evening)}`}
-        >
-          <input
-            type="time"
-            aria-label="Evening reminder time"
-            value={p.eveningTime}
-            onChange={(e) => f.setNotificationPrefs({ eveningTime: e.target.value })}
-            className="min-h-11 rounded-xl border border-border bg-secondary/50 px-3 text-sm font-medium tabular-nums"
-          />
-        </Row>
-
-        <div className="border-t border-border py-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-[15px]">Custom reminder times</p>
-              <p className="text-xs text-muted-foreground">
-                {p.customTimes.length > 0
-                  ? "Overrides Morning/Afternoon/Evening slots when set"
-                  : "Optional: add up to 3 exact times of your own"}
-              </p>
             </div>
-            {p.customTimes.length > 0 && (
-              <button
-                type="button"
-                onClick={() => f.setNotificationPrefs({ customTimes: [] })}
-                className="press min-h-9 rounded-full px-2.5 text-xs font-medium text-primary hover:bg-primary-soft"
-              >
-                Use windows
-              </button>
+
+            {f.notificationSupport.iosNeedsHomeScreen && (
+              <div className="mt-3 rounded-2xl border border-border bg-secondary/50 p-3 text-xs text-muted-foreground">
+                iOS requires adding this PWA to your Home Screen before Web Push notifications can
+                be delivered.
+              </div>
             )}
-          </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <input
-              type="time"
-              aria-label="New custom reminder time"
-              value={customTimeInput}
-              onChange={(e) => {
-                setCustomTimeNotice(null);
-                setCustomTimeInput(e.target.value);
-              }}
-              className="min-h-11 rounded-xl border border-border bg-secondary/50 px-3 text-sm font-medium tabular-nums"
-            />
-            <button
-              type="button"
-              onClick={addCustomTime}
-              disabled={p.customTimes.length >= 3}
-              className="press flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold hover:bg-secondary disabled:opacity-40"
-            >
-              <Plus className="size-3.5" />
-              Add time
-            </button>
-          </div>
+            {isOffline && (
+              <div
+                data-testid="offline-scheduling-notice"
+                className="mt-3 flex items-start gap-2.5 rounded-2xl border border-primary/30 bg-primary-soft p-3 text-xs"
+              >
+                <WifiOff className="mt-0.5 size-4 shrink-0 text-primary" />
+                <span>
+                  Background push scheduling is unavailable while offline. Your notification
+                  preferences are saved locally in IndexedDB and will sync automatically when back
+                  online.
+                </span>
+              </div>
+            )}
 
-          {customTimeNotice && (
-            <p className="mt-2 text-xs text-muted-foreground">{customTimeNotice}</p>
-          )}
+            {!isOffline && f.pushSyncPending && (
+              <p className="mt-3 text-xs text-muted-foreground">
+                Syncing updated reminder schedule…
+              </p>
+            )}
 
-          {p.customTimes.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {p.customTimes.map((t) => (
-                <div
-                  key={t}
-                  className="flex min-h-10 items-center gap-2 rounded-full border border-border bg-secondary/60 px-3 text-xs font-medium tabular-nums"
-                >
-                  <Clock className="size-3.5 text-primary" />
-                  <span>{formatHHMM12Hour(t)}</span>
+            {perm === "default" && (
+              <div className="mt-4">
+                <PillButton onClick={() => void handleEnableNotifications()} disabled={enabling}>
+                  <span className="inline-flex items-center gap-2">
+                    <Bell className="size-4" />
+                    {enabling ? "Requesting permission…" : "Enable Focus Notifications"}
+                  </span>
+                </PillButton>
+              </div>
+            )}
+
+            {perm === "denied" && (
+              <div className="mt-4 space-y-2.5 rounded-2xl border border-border bg-secondary/60 p-3 text-xs text-muted-foreground">
+                <div className="flex items-start gap-2.5">
+                  <BellOff className="mt-0.5 size-4 shrink-0 text-coral" />
+                  <span>
+                    {isAndroidNative
+                      ? "Notifications are blocked in Android Settings. Open app notification settings to turn alerts back on."
+                      : "To turn notifications back on, open your browser's site permissions for this page, switch Notifications to Allow, and reload."}
+                  </span>
+                </div>
+                {isAndroidNative && (
                   <button
                     type="button"
-                    aria-label={`Remove custom time ${t}`}
-                    onClick={() => removeCustomTime(t)}
-                    className="press -mr-1 flex size-7 items-center justify-center rounded-full text-muted-foreground hover:text-coral"
+                    onClick={() => void openNativeNotificationSettings()}
+                    className="press flex min-h-10 w-full items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground"
                   >
-                    <Trash2 className="size-3.5" />
+                    <ExternalLink className="size-3.5 text-primary" />
+                    Open Android notification settings
+                  </button>
+                )}
+              </div>
+            )}
+
+            {isAndroidNative && !ignoringBatteryOpt && (
+              <div className="mt-3 space-y-2 rounded-2xl border border-primary/30 bg-primary-soft p-3 text-xs">
+                <div className="flex items-start gap-2.5">
+                  <BatteryCharging className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <span>
+                    Battery optimization is active. For ultra-reliable background timers on Android,
+                    allow unrestricted battery usage for Focus.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void openNativeBatteryOptimizationSettings()}
+                  className="press flex min-h-9 w-full items-center justify-center gap-1.5 rounded-full bg-card px-3 text-xs font-semibold text-foreground"
+                >
+                  Allow unrestricted background timer
+                </button>
+              </div>
+            )}
+
+            {(actionMessage || f.notificationSyncError) && (
+              <p className="mt-3 text-xs font-medium text-foreground">
+                {actionMessage ?? f.notificationSyncError}
+              </p>
+            )}
+          </Card>
+
+          {/* Master & Category Controls */}
+          <section>
+            <p className="mb-2 px-1 text-xs font-medium text-muted-foreground">Categories</p>
+            <Card className="py-1">
+              <Row
+                label="Enable all notifications"
+                hint={
+                  p.enabled ? "Focus Companion alerts active" : "All companion notifications paused"
+                }
+              >
+                <Toggle
+                  label="Enable all notifications"
+                  on={p.enabled && perm === "granted"}
+                  disabled={enabling || perm === "denied" || perm === "unsupported"}
+                  onChange={(v) => void handleMasterToggle(v)}
+                />
+              </Row>
+              <Row
+                label="Session completion notifications"
+                hint="Congratulates you with total focused duration when a session ends"
+              >
+                <Toggle
+                  label="Session completion notifications"
+                  on={p.sessionCompletion}
+                  disabled={!p.enabled}
+                  onChange={(v) => f.setNotificationPrefs({ sessionCompletion: v })}
+                />
+              </Row>
+              <Row
+                label="Ongoing session notification"
+                hint="Shows task & expected finish snapshot while focusing (no live countdown)"
+              >
+                <Toggle
+                  label="Ongoing session notification"
+                  on={p.sessionOngoing}
+                  disabled={!p.enabled}
+                  onChange={(v) => f.setNotificationPrefs({ sessionOngoing: v })}
+                />
+              </Row>
+              <Row label="Daily motivational reminders" hint="Friendly, non-judgmental check-ins">
+                <Toggle
+                  label="Daily motivational reminders"
+                  on={p.dailyMotivation}
+                  disabled={!p.enabled}
+                  onChange={(v) => f.setNotificationPrefs({ dailyMotivation: v })}
+                />
+              </Row>
+              <Row
+                label="Break reminders"
+                hint="Offers a short break after focus & notifies when your break ends"
+              >
+                <Toggle
+                  label="Break reminders"
+                  on={p.breakReminders}
+                  disabled={!p.enabled}
+                  onChange={(v) => f.setNotificationPrefs({ breakReminders: v })}
+                />
+              </Row>
+            </Card>
+          </section>
+
+          {/* Preview & Test */}
+          <section>
+            <p className="mb-2 px-1 text-xs font-medium text-muted-foreground">
+              Preview &amp; test
+            </p>
+            <Card>
+              <div
+                className="flex flex-wrap gap-1.5"
+                role="tablist"
+                aria-label="Notification category previews"
+              >
+                {PREVIEW_TABS.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={previewCategory === tab.id}
+                    onClick={() => setPreviewCategory(tab.id)}
+                    className={cn(
+                      "press min-h-9 rounded-full px-3 text-xs font-semibold transition-colors",
+                      previewCategory === tab.id
+                        ? "bg-ink text-ink-foreground"
+                        : "bg-secondary text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <NotificationPreviewCard category={previewCategory} className="mt-4" />
+
+              <div className="mt-4 flex flex-col gap-2">
+                <PillButton
+                  variant="outline"
+                  disabled={testing || perm !== "granted"}
+                  onClick={() => void handleTest()}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Send className="size-4" />
+                    {testing ? "Sending test…" : "Send test notification"}
+                  </span>
+                </PillButton>
+                {perm !== "granted" && (
+                  <p className="text-center text-xs text-muted-foreground">
+                    {perm === "denied"
+                      ? "Allow notifications in your browser site settings first to send a test alert."
+                      : perm === "unsupported"
+                        ? "System notifications are unsupported in this browser."
+                        : "Tap Enable Focus Notifications above first to send a test alert."}
+                  </p>
+                )}
+                {testResult && (
+                  <p className="text-center text-xs text-muted-foreground">{testResult}</p>
+                )}
+                <p className="flex items-center justify-center gap-1.5 pt-1 text-[11px] text-muted-foreground">
+                  <ShieldCheck className="size-3.5 text-primary" />
+                  <span>Anonymous push registration · never restarts sessions automatically</span>
+                </p>
+              </div>
+            </Card>
+          </section>
+        </div>
+
+        <div className="mt-6 space-y-6 lg:mt-0">
+          {/* Daily Motivation Schedule */}
+          <section>
+            <p className="mb-2 px-1 text-xs font-medium text-muted-foreground">
+              Daily motivational schedule
+            </p>
+            <Card className="py-1">
+              <Row label="Daily reminder count" hint="Choose 1, 2, or 3 reminders per active day">
+                <div
+                  className="flex shrink-0 rounded-full bg-secondary p-1"
+                  role="radiogroup"
+                  aria-label="Daily reminder count"
+                >
+                  {([1, 2, 3] as const).map((count) => (
+                    <button
+                      key={count}
+                      type="button"
+                      role="radio"
+                      aria-checked={p.dailyCount === count}
+                      onClick={() => f.setNotificationPrefs({ dailyCount: count })}
+                      className={cn(
+                        "press min-h-9 min-w-10 rounded-full px-3 text-sm tabular-nums",
+                        p.dailyCount === count
+                          ? "bg-card font-semibold shadow-sm"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      {count}
+                    </button>
+                  ))}
+                </div>
+              </Row>
+
+              <Row
+                label="Morning reminder time"
+                hint={`Suggested: ${formatHHMM12Hour(SUGGESTED_REMINDER_TIMES.morning)}`}
+              >
+                <input
+                  type="time"
+                  aria-label="Morning reminder time"
+                  value={p.morningTime}
+                  onChange={(e) => f.setNotificationPrefs({ morningTime: e.target.value })}
+                  className="min-h-11 rounded-xl border border-border bg-secondary/50 px-3 text-sm font-medium tabular-nums"
+                />
+              </Row>
+
+              <Row
+                label="Afternoon reminder time"
+                hint={`Suggested: ${formatHHMM12Hour(SUGGESTED_REMINDER_TIMES.afternoon)}`}
+              >
+                <input
+                  type="time"
+                  aria-label="Afternoon reminder time"
+                  value={p.afternoonTime}
+                  onChange={(e) => f.setNotificationPrefs({ afternoonTime: e.target.value })}
+                  className="min-h-11 rounded-xl border border-border bg-secondary/50 px-3 text-sm font-medium tabular-nums"
+                />
+              </Row>
+
+              <Row
+                label="Evening reminder time"
+                hint={`Suggested: ${formatHHMM12Hour(SUGGESTED_REMINDER_TIMES.evening)}`}
+              >
+                <input
+                  type="time"
+                  aria-label="Evening reminder time"
+                  value={p.eveningTime}
+                  onChange={(e) => f.setNotificationPrefs({ eveningTime: e.target.value })}
+                  className="min-h-11 rounded-xl border border-border bg-secondary/50 px-3 text-sm font-medium tabular-nums"
+                />
+              </Row>
+
+              <div className="border-t border-border py-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[15px]">Custom reminder times</p>
+                    <p className="text-xs text-muted-foreground">
+                      {p.customTimes.length > 0
+                        ? "Overrides Morning/Afternoon/Evening slots when set"
+                        : "Optional: add up to 3 exact times of your own"}
+                    </p>
+                  </div>
+                  {p.customTimes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => f.setNotificationPrefs({ customTimes: [] })}
+                      className="press min-h-9 rounded-full px-2.5 text-xs font-medium text-primary hover:bg-primary-soft"
+                    >
+                      Use windows
+                    </button>
+                  )}
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <input
+                    type="time"
+                    aria-label="New custom reminder time"
+                    value={customTimeInput}
+                    onChange={(e) => {
+                      setCustomTimeNotice(null);
+                      setCustomTimeInput(e.target.value);
+                    }}
+                    className="min-h-11 rounded-xl border border-border bg-secondary/50 px-3 text-sm font-medium tabular-nums"
+                  />
+                  <button
+                    type="button"
+                    onClick={addCustomTime}
+                    disabled={p.customTimes.length >= 3}
+                    className="press flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold hover:bg-secondary disabled:opacity-40"
+                  >
+                    <Plus className="size-3.5" />
+                    Add time
                   </button>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-        </Card>
-      </section>
 
-      {/* Quiet Hours, Weekdays, Sound & Timezone */}
-      <section>
-        <p className="mb-2 px-1 text-xs font-medium text-muted-foreground">
-          Quiet hours &amp; delivery
-        </p>
-        <Card className="py-1">
-        <Row label="Quiet hours" hint="Suppresses daily reminders while resting">
-          <Toggle
-            label="Quiet hours"
-            on={p.quietHoursEnabled}
-            onChange={(v) => f.setNotificationPrefs({ quietHoursEnabled: v })}
-          />
-        </Row>
+                {customTimeNotice && (
+                  <p className="mt-2 text-xs text-muted-foreground">{customTimeNotice}</p>
+                )}
 
-        {p.quietHoursEnabled && (
-          <div className="grid grid-cols-2 gap-3 border-b border-border py-3.5">
-            <label className="block">
-              <span className="mb-1 block text-xs text-muted-foreground">Quiet starts</span>
-              <input
-                type="time"
-                aria-label="Quiet hours start"
-                value={p.quietStart}
-                onChange={(e) => f.setNotificationPrefs({ quietStart: e.target.value })}
-                className="min-h-11 w-full rounded-xl border border-border bg-secondary/50 px-3 text-sm font-medium tabular-nums"
-              />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs text-muted-foreground">Quiet ends</span>
-              <input
-                type="time"
-                aria-label="Quiet hours end"
-                value={p.quietEnd}
-                onChange={(e) => f.setNotificationPrefs({ quietEnd: e.target.value })}
-                className="min-h-11 w-full rounded-xl border border-border bg-secondary/50 px-3 text-sm font-medium tabular-nums"
-              />
-            </label>
-          </div>
-        )}
+                {p.customTimes.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {p.customTimes.map((t) => (
+                      <div
+                        key={t}
+                        className="flex min-h-10 items-center gap-2 rounded-full border border-border bg-secondary/60 px-3 text-xs font-medium tabular-nums"
+                      >
+                        <Clock className="size-3.5 text-primary" />
+                        <span>{formatHHMM12Hour(t)}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove custom time ${t}`}
+                          onClick={() => removeCustomTime(t)}
+                          className="press -mr-1 flex size-7 items-center justify-center rounded-full text-muted-foreground hover:text-coral"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </Card>
+          </section>
 
-        <div className="border-b border-border py-3.5">
-          <p className="text-[15px]">Active weekdays</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Daily motivation reminders only fire on selected days
-          </p>
-          <div
-            className="mt-3 grid grid-cols-7 gap-1 sm:gap-1.5"
-            role="group"
-            aria-label="Active weekdays"
-          >
-            {WEEKDAYS.map((w) => {
-              const active = p.activeWeekdays.includes(w.day);
-              return (
-                <button
-                  key={w.day}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => toggleWeekday(w.day)}
-                  className={cn(
-                    "press flex min-h-11 items-center justify-center rounded-xl border px-0.5 text-[11px] font-semibold transition-colors sm:text-xs",
-                    active
-                      ? "border-primary bg-primary-soft text-foreground"
-                      : "border-border bg-secondary/40 text-muted-foreground",
-                  )}
+          {/* Quiet Hours, Weekdays, Sound & Timezone */}
+          <section>
+            <p className="mb-2 px-1 text-xs font-medium text-muted-foreground">
+              Quiet hours &amp; delivery
+            </p>
+            <Card className="py-1">
+              <Row label="Quiet hours" hint="Suppresses daily reminders while resting">
+                <Toggle
+                  label="Quiet hours"
+                  on={p.quietHoursEnabled}
+                  onChange={(v) => f.setNotificationPrefs({ quietHoursEnabled: v })}
+                />
+              </Row>
+
+              {p.quietHoursEnabled && (
+                <div className="grid grid-cols-2 gap-3 border-b border-border py-3.5">
+                  <label className="block">
+                    <span className="mb-1 block text-xs text-muted-foreground">Quiet starts</span>
+                    <input
+                      type="time"
+                      aria-label="Quiet hours start"
+                      value={p.quietStart}
+                      onChange={(e) => f.setNotificationPrefs({ quietStart: e.target.value })}
+                      className="min-h-11 w-full rounded-xl border border-border bg-secondary/50 px-3 text-sm font-medium tabular-nums"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-xs text-muted-foreground">Quiet ends</span>
+                    <input
+                      type="time"
+                      aria-label="Quiet hours end"
+                      value={p.quietEnd}
+                      onChange={(e) => f.setNotificationPrefs({ quietEnd: e.target.value })}
+                      className="min-h-11 w-full rounded-xl border border-border bg-secondary/50 px-3 text-sm font-medium tabular-nums"
+                    />
+                  </label>
+                </div>
+              )}
+
+              <div className="border-b border-border py-3.5">
+                <p className="text-[15px]">Active weekdays</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Daily motivation reminders only fire on selected days
+                </p>
+                <div
+                  className="mt-3 grid grid-cols-7 gap-1 sm:gap-1.5"
+                  role="group"
+                  aria-label="Active weekdays"
                 >
-                  {w.short}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+                  {WEEKDAYS.map((w) => {
+                    const active = p.activeWeekdays.includes(w.day);
+                    return (
+                      <button
+                        key={w.day}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleWeekday(w.day)}
+                        className={cn(
+                          "press flex min-h-11 items-center justify-center rounded-xl border px-0.5 text-[11px] font-semibold transition-colors sm:text-xs",
+                          active
+                            ? "border-primary bg-primary-soft text-foreground"
+                            : "border-border bg-secondary/40 text-muted-foreground",
+                        )}
+                      >
+                        {w.short}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-        <Row
-          label="Notification sound"
-          hint="Plays a gentle chime when focus ends, a break starts, or alerts fire"
-        >
-          <Toggle
-            label="Notification sound"
-            on={p.sound}
-            onChange={(v) => f.setNotificationPrefs({ sound: v })}
-          />
-        </Row>
-
-        <div className="py-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="flex items-center gap-1.5 text-[15px]">
-                <Globe className="size-4 text-primary" />
-                Timezone
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Automatically adjusts for Daylight Saving Time transitions.
-              </p>
-            </div>
-            {p.timezone !== deviceTz && (
-              <button
-                type="button"
-                onClick={() => f.setNotificationPrefs({ timezone: deviceTz })}
-                className="press min-h-9 shrink-0 rounded-full px-2.5 text-xs font-medium text-primary hover:bg-primary-soft"
+              <Row
+                label="Notification sound"
+                hint="Plays a gentle chime when focus ends, a break starts, or alerts fire"
               >
-                Use {deviceTz}
-              </button>
-            )}
-          </div>
-          <select
-            aria-label="Timezone preference"
-            value={p.timezone}
-            onChange={(e) => f.setNotificationPrefs({ timezone: e.target.value })}
-            className="mt-3 min-h-11 w-full rounded-xl border border-border bg-secondary/50 px-3 text-sm font-medium"
-          >
-            {timezoneChoices.map((tz) => (
-              <option key={tz} value={tz}>
-                {tz}
-              </option>
-            ))}
-          </select>
+                <Toggle
+                  label="Notification sound"
+                  on={p.sound}
+                  onChange={(v) => f.setNotificationPrefs({ sound: v })}
+                />
+              </Row>
+
+              <div className="py-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="flex items-center gap-1.5 text-[15px]">
+                      <Globe className="size-4 text-primary" />
+                      Timezone
+                    </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Automatically adjusts for Daylight Saving Time transitions.
+                    </p>
+                  </div>
+                  {p.timezone !== deviceTz && (
+                    <button
+                      type="button"
+                      onClick={() => f.setNotificationPrefs({ timezone: deviceTz })}
+                      className="press min-h-9 shrink-0 rounded-full px-2.5 text-xs font-medium text-primary hover:bg-primary-soft"
+                    >
+                      Use {deviceTz}
+                    </button>
+                  )}
+                </div>
+                <select
+                  aria-label="Timezone preference"
+                  value={p.timezone}
+                  onChange={(e) => f.setNotificationPrefs({ timezone: e.target.value })}
+                  className="mt-3 min-h-11 w-full rounded-xl border border-border bg-secondary/50 px-3 text-sm font-medium"
+                >
+                  {timezoneChoices.map((tz) => (
+                    <option key={tz} value={tz}>
+                      {tz}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </Card>
+          </section>
         </div>
-        </Card>
-      </section>
-      </div>
       </div>
 
       <NotificationOnboarding open={onboardingOpen} onClose={() => setOnboardingOpen(false)} />

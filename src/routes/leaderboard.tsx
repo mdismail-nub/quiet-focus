@@ -190,9 +190,9 @@ function LeaderboardScreen() {
 
   const hasLeftColumn = Boolean(
     !f.user ||
-      (f.user && f.profile) ||
-      (f.user && f.profileError && !f.profile) ||
-      podium.length > 0,
+    (f.user && f.profile) ||
+    (f.user && f.profileError && !f.profile) ||
+    podium.length > 0,
   );
 
   return (

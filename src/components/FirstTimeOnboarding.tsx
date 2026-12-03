@@ -75,7 +75,7 @@ export function FirstTimeOnboarding({ onFinish }: { onFinish?: () => void }) {
   return (
     <div
       data-testid="first-time-onboarding"
-      className="screen-in mx-auto flex min-h-dvh w-full max-w-md flex-col justify-between py-6"
+      className="screen-in mx-auto flex min-h-dvh w-full flex-col justify-between py-6 md:max-w-lg"
     >
       {/* Top progress bar & Skip */}
       <div>
